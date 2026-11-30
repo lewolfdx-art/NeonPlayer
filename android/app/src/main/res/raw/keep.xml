@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notification icon is referenced by name from Dart (audio_service), so the
+     release resource shrinker can't see it and would delete it, crashing the app
+     with "Invalid notification (no valid small icon)". Keep it explicitly. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_music,@drawable/ic_fav_on,@drawable/ic_fav_off,@drawable/ic_shuffle_on,@drawable/ic_shuffle_off,@mipmap/ic_launcher,@mipmap/launcher_icon" />

@@ -1,0 +1,288 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Guía NeonPlayer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: one narrow reading column, like a phone screen; steps flow top to bottom.
+   Single dark look on purpose: it is the app's own neon-on-night identity. */
+:root {
+  --night: #0b0716;
+  --panel: #151027;
+  --panel-2: #1c1534;
+  --line: #2c2450;
+  --text: #ece9f7;
+  --muted: #a9a3c4;
+  --cyan: #00e5ff;
+  --magenta: #ff2bd6;
+  --violet: #7c5cff;
+  --ok: #38f2a0;
+  --no: #ff6b8b;
+  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --body: "Figtree", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--night);
+  color: var(--text);
+  font: 400 16px/1.6 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 56px;
+}
+.wrap { max-width: 680px; margin: 0 auto; display: grid; gap: 40px; }
+a { color: var(--cyan); }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; border-radius: 6px; }
+
+/* Hero */
+header { padding-top: 40px; display: grid; gap: 14px; }
+.brand { display: flex; align-items: center; gap: 14px; }
+.brand svg { width: 56px; height: 56px; flex: none; }
+.brand-name { font: 800 clamp(28px, 6vw, 40px)/1 var(--display); letter-spacing: -0.02em; }
+h1 { font: 800 clamp(30px, 7vw, 48px)/1.08 var(--display); margin: 8px 0 0; letter-spacing: -0.02em; text-wrap: balance; }
+h1 span { background: linear-gradient(90deg, var(--cyan), var(--violet) 55%, var(--magenta)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lead { color: var(--muted); font-size: 18px; margin: 0; max-width: 58ch; }
+.pulse { width: 100%; height: 44px; display: block; }
+
+h2 { font: 700 clamp(22px, 4.6vw, 28px)/1.2 var(--display); margin: 0; text-wrap: balance; }
+.eyebrow { font: 600 12px/1 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--cyan); }
+section { display: grid; gap: 16px; }
+p { margin: 0; max-width: 62ch; }
+.muted { color: var(--muted); }
+code, .file { font: 500 0.88em/1.4 var(--mono); color: var(--cyan); overflow-wrap: anywhere; }
+
+/* File choice */
+.files { display: grid; gap: 12px; }
+.file-row { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; padding: 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+.file-row.main { border-color: color-mix(in srgb, var(--cyan) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--cyan) 20%, transparent), 0 0 28px -8px color-mix(in srgb, var(--cyan) 45%, transparent); }
+.tag { grid-row: span 2; align-self: start; font: 700 12px/1 var(--body); letter-spacing: 0.06em; padding: 7px 9px; border-radius: 8px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
+.main .tag { background: var(--cyan); color: var(--night); }
+.file-row .file { font-size: 14px; }
+.file-row p { color: var(--muted); font-size: 15px; min-width: 0; }
+
+/* Steps: a real sequence, so numbered */
+ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; counter-reset: s; }
+ol.steps li { counter-increment: s; display: grid; grid-template-columns: 40px 1fr; gap: 14px; align-items: start; }
+ol.steps li::before { content: counter(s); font: 800 18px/40px var(--display); text-align: center; width: 40px; height: 40px; border-radius: 50%; color: var(--night); background: linear-gradient(135deg, var(--cyan), var(--magenta)); }
+ol.steps li > div { min-width: 0; padding-top: 7px; display: grid; gap: 4px; }
+ol.steps strong { font-weight: 700; }
+.screen { font-size: 15px; color: var(--muted); }
+.screen b { color: var(--text); font-weight: 600; }
+
+/* Phone storage map */
+.tree { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px; overflow-x: auto; }
+.tree ul { list-style: none; margin: 0; padding: 0 0 0 22px; border-left: 1px dashed var(--line); display: grid; gap: 8px; }
+.tree > ul { padding-left: 0; border: 0; }
+.tree li { font: 500 14px/1.4 var(--mono); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.tree li > ul { flex-basis: 100%; margin-top: 8px; }
+.root { color: var(--text); }
+.pill { font: 600 12px/1 var(--body); padding: 5px 8px; border-radius: 999px; white-space: nowrap; }
+.yes { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.nope { color: var(--no); background: color-mix(in srgb, var(--no) 14%, transparent); }
+.dir-yes { color: var(--ok); }
+.dir-no { color: var(--no); text-decoration: line-through; text-decoration-thickness: 1px; }
+
+/* Format table */
+.formats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.fmt { padding: 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); display: grid; gap: 4px; }
+.fmt b { font: 700 18px/1 var(--display); }
+.fmt span { font-size: 14px; color: var(--muted); }
+.fmt.ok b { color: var(--ok); }
+.fmt.bad b { color: var(--no); }
+
+/* Tips & troubleshooting */
+.qa { display: grid; gap: 10px; }
+details { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+summary { cursor: pointer; font-weight: 700; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+summary::after { content: "+"; color: var(--cyan); font: 700 20px/1 var(--display); }
+details[open] summary::after { content: "–"; }
+details > div { margin-top: 10px; color: var(--muted); display: grid; gap: 8px; }
+
+/* Share message */
+.share { background: var(--panel-2); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: grid; gap: 12px; }
+.share pre { margin: 0; white-space: pre-wrap; font: 400 15px/1.55 var(--body); color: var(--text); }
+button { font: 700 15px/1 var(--body); padding: 12px 16px; border-radius: 10px; border: 0; cursor: pointer; color: var(--night); background: linear-gradient(90deg, var(--cyan), var(--magenta)); justify-self: start; }
+.note { font-size: 14px; color: var(--muted); }
+footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 18px; }
+@media (prefers-reduced-motion: no-preference) {
+  .pulse path.trace { stroke-dasharray: 900; stroke-dashoffset: 900; animation: draw 2.4s ease-out forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#00e5ff"/><stop offset=".55" stop-color="#7c5cff"/><stop offset="1" stop-color="#ff2bd6"/></linearGradient></defs>
+        <rect width="64" height="64" rx="15" fill="#120a26"/>
+        <path d="M7 38H19L21.5 35.5L24 40.5L26.5 38H28.5L32.2 14.5L36.6 50L40 34.5L42 38H57" fill="none" stroke="url(#g)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="14.5" cy="29.5" r="3.3" fill="#00e5ff"/><rect x="16.8" y="16" width="1.4" height="13.5" rx=".6" fill="#00e5ff"/>
+        <circle cx="45.5" cy="29.5" r="3" fill="#ff2bd6"/><circle cx="53.3" cy="27.5" r="3" fill="#ff2bd6"/>
+        <rect x="47.6" y="18" width="1.2" height="11.5" fill="#ff2bd6"/><rect x="55.4" y="16" width="1.2" height="11.5" fill="#ff2bd6"/>
+        <path d="M47.6 18L56.6 16V18.6L47.6 20.6Z" fill="#ff2bd6"/>
+      </svg>
+      <span class="brand-name">NeonPlayer</span>
+    </div>
+    <h1>Instala NeonPlayer y <span>deja que encuentre tu música</span></h1>
+    <p class="lead">Un reproductor de música para tu celular: funciona sin internet, no tiene anuncios y limpia solo los nombres feos de las canciones descargadas.</p>
+    <svg class="pulse" viewBox="0 0 680 44" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="g2" x1="0" x2="1"><stop offset="0" stop-color="#00e5ff" stop-opacity="0"/><stop offset=".3" stop-color="#00e5ff"/><stop offset="1" stop-color="#ff2bd6"/></linearGradient></defs>
+      <path class="trace" d="M0 30H260L272 24L284 36L296 30H318L336 4L356 42L370 26L380 30H680" fill="none" stroke="url(#g2)" stroke-width="2.5" stroke-linejoin="round"/>
+    </svg>
+  </header>
+
+  <section aria-labelledby="h-archivo">
+    <span class="eyebrow">Antes de empezar</span>
+    <h2 id="h-archivo">¿Qué archivo descargo?</h2>
+    <div class="files">
+      <div class="file-row main">
+        <span class="tag">DESCARGA ESTE</span>
+        <span class="file">NeonPlayer-1.0.0-celular-arm64.apk · 37.5 MB</span>
+        <p>Para casi todos los celulares Android de los últimos 7–8 años. Necesita Android 7.0 o más nuevo.</p>
+      </div>
+      <div class="file-row">
+        <span class="tag">Plan B</span>
+        <span class="file">NeonPlayer-1.0.0.apk · 122 MB</span>
+        <p>Solo si el anterior dice "app no compatible" o "no se instaló". Es la misma app, pero sirve también para celulares muy antiguos.</p>
+      </div>
+      <div class="file-row">
+        <span class="tag">PC</span>
+        <span class="file">NeonPlayer-Setup-1.0.0.exe · 18.3 MB</span>
+        <p>Para computadoras con Windows 10 u 11. Busca la música en tu carpeta Música.</p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-instalar">
+    <span class="eyebrow">En el celular</span>
+    <h2 id="h-instalar">Instalarla paso a paso</h2>
+    <ol class="steps">
+      <li><div><strong>Descarga el archivo</strong><span class="screen">Desde el enlace de Google Drive o el mensaje de WhatsApp. En Drive, si aparece <b>"No se puede analizar en busca de virus"</b>, toca <b>Descargar de todas formas</b>.</span></div></li>
+      <li><div><strong>Abre el archivo .apk</strong><span class="screen">Lo encuentras en <b>Descargas</b> o tocándolo directamente en el chat.</span></div></li>
+      <li><div><strong>Permite instalar desde esa app</strong><span class="screen">Si sale <b>"Por seguridad, tu teléfono no puede instalar apps desconocidas"</b>, toca <b>Ajustes</b> y activa <b>Permitir de esta fuente</b>. Luego vuelve atrás.</span></div></li>
+      <li><div><strong>Instala</strong><span class="screen">Si Google Play Protect avisa <b>"App desconocida"</b>, toca <b>Más detalles → Instalar de todos modos</b>. Sale porque la app todavía no está en la Play Store.</span></div></li>
+      <li><div><strong>Abre NeonPlayer y da el permiso de música</strong><span class="screen">Toca <b>Permitir</b> cuando pregunte si puede acceder a tus fotos y contenido multimedia. Sin ese permiso no puede ver tus canciones.</span></div></li>
+      <li><div><strong>Listo: tus canciones aparecen solas</strong><span class="screen">La app revisa todo el celular y la tarjeta SD. Con muchas canciones tarda unos segundos; arriba verás "Escaneando…".</span></div></li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="h-donde">
+    <span class="eyebrow">Tus canciones</span>
+    <h2 id="h-donde">¿Dónde pongo la música?</h2>
+    <p>En casi cualquier carpeta del celular o de la tarjeta SD. Lo más ordenado es la carpeta <code>Music</code> (Música), y dentro puedes hacer subcarpetas por artista o por álbum. Algunas carpetas se ignoran a propósito para que no se mezclen tonos ni audios de chat:</p>
+    <div class="tree" role="img" aria-label="Mapa de carpetas del celular: Music, Download y la tarjeta SD sí se revisan; Notifications, Ringtones, Alarms, audios de WhatsApp y Telegram, grabaciones y la carpeta Android no.">
+      <ul>
+        <li><span class="root">Almacenamiento interno</span>
+          <ul>
+            <li><span class="dir-yes">Music/</span><span class="pill yes">recomendada</span>
+              <ul>
+                <li><span class="dir-yes">Huaynos/</span></li>
+                <li><span class="dir-yes">Los Shapis/</span></li>
+              </ul>
+            </li>
+            <li><span class="dir-yes">Download/</span><span class="pill yes">sí</span></li>
+            <li><span class="dir-yes">Cualquier otra carpeta/</span><span class="pill yes">sí</span></li>
+            <li><span class="dir-no">Notifications/ · Ringtones/ · Alarms/</span><span class="pill nope">se ignoran</span></li>
+            <li><span class="dir-no">WhatsApp Audio/ · WhatsApp Voice Notes/ · Telegram Audio/</span><span class="pill nope">se ignoran</span></li>
+            <li><span class="dir-no">Recordings/ · Android/ · carpetas ocultas</span><span class="pill nope">se ignoran</span></li>
+          </ul>
+        </li>
+        <li><span class="root">Tarjeta SD</span><span class="pill yes">sí, completa</span></li>
+      </ul>
+    </div>
+    <p class="note">Los archivos de menos de 150 KB tampoco se muestran: suelen ser pitidos o sonidos de apps.</p>
+
+    <div class="formats" aria-label="Formatos de audio">
+      <div class="fmt ok"><b>MP3</b><span>el más común</span></div>
+      <div class="fmt ok"><b>FLAC</b><span>sin pérdida, alta calidad</span></div>
+      <div class="fmt ok"><b>WAV</b><span>sin compresión</span></div>
+      <div class="fmt ok"><b>OGG</b><span>sí funciona</span></div>
+      <div class="fmt bad"><b>M4A · OPUS · AAC</b><span>todavía no</span></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-trucos">
+    <span class="eyebrow">Para sacarle provecho</span>
+    <h2 id="h-trucos">Consejos y problemas comunes</h2>
+    <div class="qa">
+      <details>
+        <summary>No aparece ninguna canción</summary>
+        <div>
+          <p>Revisa que diste el permiso de música (Ajustes del celular → Apps → NeonPlayer → Permisos).</p>
+          <p>Comprueba que tus canciones sean MP3, FLAC, WAV u OGG y que no estén en las carpetas que se ignoran.</p>
+          <p>En la app: <b>Ajustes → Carpetas de música → Volver a escanear</b>.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Tengo música en una carpeta que no aparece</summary>
+        <div><p>En <b>Ajustes → Carpetas de música</b>, toca <b>Añadir carpeta</b> y elígela a mano.</p></div>
+      </details>
+      <details>
+        <summary>Mis canciones tienen nombres raros</summary>
+        <div>
+          <p>NeonPlayer limpia solo los nombres de convertidores como <code>YTMP3GG_YouTube_..._128k</code> o <code>[Video HQ]</code>, y reconoce al artista aunque esté antes o después del guion.</p>
+          <p>Si el archivo solo trae el título (por ejemplo <code>Amor Imposible.mp3</code>), aparecerá como "Artista desconocido". Para mejorarlo, renómbralo así: <code>Artista - Título.mp3</code>.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Una canción empieza antes de que termine la otra</summary>
+        <div><p>Es el <b>crossfade</b> (fundido entre canciones). Si prefieres canciones completas, ve a <b>Ajustes → Sonido → Crossfade</b> y déjalo en <b>Apagado</b>.</p></div>
+      </details>
+      <details>
+        <summary>Quiero ver la letra de las canciones</summary>
+        <div><p>Pon un archivo <code>.lrc</code> con el mismo nombre que la canción, en la misma carpeta: <code>Lunita Blanca.mp3</code> y <code>Lunita Blanca.lrc</code>. La letra se verá sincronizada en la pantalla de reproducción.</p></div>
+      </details>
+      <details>
+        <summary>Poner una foto, GIF o video de fondo</summary>
+        <div>
+          <p><b>Ajustes → Fondo</b>: elige <b>Imagen o GIF</b>, o <b>Video → animación</b>. Del video se usan los primeros 6 segundos, en bucle; elige uno con movimiento desde el principio.</p>
+          <p>Tu video original no se modifica ni se sube a internet.</p>
+        </div>
+      </details>
+      <details>
+        <summary>La música se corta con la pantalla apagada</summary>
+        <div><p>Algunas marcas cierran las apps para ahorrar batería. Ve a Ajustes del celular → Apps → NeonPlayer → Batería y elige <b>Sin restricciones</b>.</p></div>
+      </details>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-compartir">
+    <span class="eyebrow">Para compartir</span>
+    <h2 id="h-compartir">Mensaje listo para WhatsApp</h2>
+    <div class="share">
+      <pre id="msg">¡Hola! Te paso NeonPlayer, un reproductor de música que estoy creando 🎧
+Es gratis, funciona sin internet y encuentra tus canciones solo.
+
+1. Descarga "NeonPlayer-1.0.0-celular-arm64.apk".
+2. Ábrelo. Si dice "app desconocida", toca "Instalar de todos modos" (aún no está en la Play Store).
+3. Abre la app y toca "Permitir" para que vea tu música.
+
+Pruébalo unos días y cuéntame qué te gustó, qué no, y si lo pagarías 🙏</pre>
+      <button id="copy" type="button">Copiar mensaje</button>
+      <span class="note" id="copied" role="status" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <footer>NeonPlayer 1.0.0 · Android 7.0 o superior y Windows 10/11 · Descárgala solo del enlace de su creador.</footer>
+</div>
+
+<script>
+document.getElementById('copy').addEventListener('click', () => {
+  const text = document.getElementById('msg').innerText;
+  const status = document.getElementById('copied');
+  const fallback = () => {
+    const r = document.createRange();
+    r.selectNodeContents(document.getElementById('msg'));
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    status.textContent = 'Texto seleccionado: cópialo con Ctrl+C o mantén pulsado.';
+  };
+  try {
+    navigator.clipboard.writeText(text).then(() => { status.textContent = 'Copiado. Pégalo en WhatsApp.'; }, fallback);
+  } catch (e) { fallback(); }
+});
+</script>
+
+</body></html>
