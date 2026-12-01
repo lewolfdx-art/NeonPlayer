@@ -14,8 +14,23 @@ import 'transcoder.dart';
 enum LoopMode { off, all, one }
 
 class PlayerService extends ChangeNotifier {
-  PlayerService(this.library);
+  PlayerService(this.library) {
+    library.addListener(_refreshFromLibrary);
+  }
   final LibraryService library;
+
+  /// A song edited in the editor shows its new name in the queue and player too.
+  void _refreshFromLibrary() {
+    var changed = false;
+    for (var i = 0; i < _queue.length; i++) {
+      final fresh = library.byPath(_queue[i].path);
+      if (fresh != null && !identical(fresh, _queue[i])) {
+        _queue[i] = fresh;
+        changed = true;
+      }
+    }
+    if (changed) notifyListeners();
+  }
   final _soloud = SoLoud.instance;
 
   AudioSource? _source;
@@ -77,6 +92,33 @@ class PlayerService extends ChangeNotifier {
   /// Playback speed of the current song (≠ 1 only while tempo-matching).
   double get speed => _speed;
 
+  // ---------------- sound effects (set by AudioFxService) ----------------
+  /// Speed chosen by the user (Slowed ≈ 0.82, Nightcore ≈ 1.25). Like a record
+  /// played slower or faster, it changes the pitch too.
+  double effectSpeed = 1.0;
+
+  /// "8D audio": the sound slowly travels left ↔ right around the head.
+  bool pan8d = false;
+
+  /// Applies [effectSpeed] and [pan8d] to the song that is playing now.
+  void applyEffects() {
+    final h = _handle;
+    if (h == null || !_soloud.getIsValidVoiceHandle(h)) return;
+    _soloud.setRelativePlaySpeed(h, _speed * effectSpeed);
+    _applyPan(h);
+  }
+
+  void _applyPan(SoundHandle h) {
+    try {
+      if (pan8d) {
+        _soloud.oscillatePan(h, -0.9, 0.9, const Duration(seconds: 8));
+      } else {
+        // A new fade replaces the oscillation on the same pan fader: back to the centre.
+        _soloud.fadePan(h, 0, const Duration(milliseconds: 400));
+      }
+    } catch (_) {}
+  }
+
   /// Tempo analysis of the song that's playing, once ready.
   TrackAnalysis? get currentAnalysis {
     final t = current;
@@ -111,6 +153,45 @@ class PlayerService extends ChangeNotifier {
     if (i < 0 || i >= _order.length || i == _pos) return;
     _pos = i;
     await _loadCurrent();
+  }
+
+  /// True while "Buscar letra" is looking online.
+  bool searchingLyrics = false;
+
+  /// Looks the current song's lyrics up online (LRCLIB). Only when the user asks.
+  Future<bool> searchLyricsOnline() async {
+    final t = current;
+    if (t == null || searchingLyrics) return false;
+    searchingLyrics = true;
+    notifyListeners();
+    final found = await Lyrics.fetchOnline(
+      audioPath: t.path,
+      title: t.title,
+      artist: t.artist,
+      duration: duration,
+      cacheDir: library.store.dir,
+    );
+    searchingLyrics = false;
+    if (found != null && current?.path == t.path) lyrics = found;
+    notifyListeners();
+    return found != null;
+  }
+
+  /// "Letra equivocada": drops downloaded/pasted lyrics for the current song.
+  Future<void> forgetLyrics() async {
+    final t = current;
+    if (t == null) return;
+    await Lyrics.forget(t.path, library.store.dir);
+    lyrics = await Lyrics.forTrack(t.path, cacheDir: library.store.dir);
+    notifyListeners();
+  }
+
+  /// "Pegar letra": the user's own lyrics for the current song.
+  Future<void> pasteLyrics(String text) async {
+    final t = current;
+    if (t == null || text.trim().isEmpty) return;
+    lyrics = await Lyrics.savePasted(t.path, library.store.dir, text.trim());
+    notifyListeners();
   }
 
   bool get hasPrevious => _pos > 0;
@@ -185,6 +266,24 @@ class PlayerService extends ChangeNotifier {
   void removeFromQueue(int upNextIndex) {
     final i = _pos + 1 + upNextIndex;
     if (i < _order.length) _order.removeAt(i);
+    notifyListeners();
+    _saveSession();
+  }
+
+  /// Drag-and-drop in the "up next" list ([to] as ReorderableListView gives it).
+  void moveInQueue(int from, int to) {
+    if (to > from) to--;
+    final a = _pos + 1 + from, b = _pos + 1 + to;
+    if (a >= _order.length || b >= _order.length || a == b) return;
+    _order.insert(b, _order.removeAt(a));
+    notifyListeners();
+    _saveSession();
+  }
+
+  /// Empties "up next"; the current song keeps playing.
+  void clearUpNext() {
+    if (_pos < 0) return;
+    _order.removeRange(_pos + 1, _order.length);
     notifyListeners();
     _saveSession();
   }
@@ -605,7 +704,7 @@ class PlayerService extends ChangeNotifier {
       if (oldSource != null) await _soloud.disposeSource(oldSource);
       mixing = false;
       if (newHandle != null && _handle == newHandle && _soloud.getIsValidVoiceHandle(newHandle) && _speed != 1.0) {
-        _soloud.fadeRelativePlaySpeed(newHandle, 1.0, const Duration(seconds: 8));
+        _soloud.fadeRelativePlaySpeed(newHandle, effectSpeed, const Duration(seconds: 8));
         _speed = 1.0;
       }
       notifyListeners();
@@ -630,7 +729,7 @@ class PlayerService extends ChangeNotifier {
     duration = track.duration;
     _fadingForSleep = false;
     _crossfading = false;
-    lyrics = await Lyrics.forTrack(track.path);
+    lyrics = await Lyrics.forTrack(track.path, cacheDir: library.store.dir);
     notifyListeners();
 
     try {
@@ -673,7 +772,8 @@ class PlayerService extends ChangeNotifier {
         } catch (_) {}
       }
       _speed = speed;
-      if (speed != 1.0) _soloud.setRelativePlaySpeed(h, speed);
+      if (speed * effectSpeed != 1.0) _soloud.setRelativePlaySpeed(h, speed * effectSpeed);
+      if (pan8d) _applyPan(h);
       if (startAt > Duration.zero && startAt < duration) _soloud.seek(h, startAt);
       if (autoplay) _soloud.setPause(h, false);
       if (fading) _soloud.fadeVolume(h, target, fadeIn);

@@ -37,6 +37,10 @@ const themePresets = <ThemePreset>[
   ThemePreset('paper', 'Papel', Brightness.light, Color(0xFFFBF7EF), Color(0xFF0F7B6C), Color(0xFFD9480F)),
 ];
 
+/// The colors of the "Jardín" style. They never change: not with the theme,
+/// the background picture or the song's cover.
+const gardenPreset = ThemePreset('garden', 'Jardín', Brightness.dark, Color(0xFF070C08), Color(0xFFE8C46A), Color(0xFFF28AB2));
+
 enum VisualizerStyle { wave, bars, dots, pulse, spikes }
 
 extension VisualizerStyleName on VisualizerStyle {
@@ -52,15 +56,22 @@ extension VisualizerStyleName on VisualizerStyle {
 enum BackgroundKind { none, image, animated }
 
 /// How the cover is shown on the "now playing" screen.
-enum CoverStyle { carousel, vinyl, sleeve }
+enum CoverStyle { carousel, glass, tunnel, orbit, eclipse }
 
 extension CoverStyleName on CoverStyle {
   String get label => switch (this) {
         CoverStyle.carousel => 'Álbum',
-        CoverStyle.vinyl => 'Vinilo',
-        CoverStyle.sleeve => 'Vinilo portada',
+        CoverStyle.glass => 'Cristal',
+        CoverStyle.tunnel => 'Túnel',
+        CoverStyle.orbit => 'Órbita',
+        CoverStyle.eclipse => 'Eclipse',
       };
 }
+
+/// Look of the app: the original frosted glass, clear holographic glass with
+/// glowing edges, or "Jardín": glass with gold frames and flowering vines in a
+/// night forest.
+enum UiStyle { classic, crystal, garden }
 
 class SettingsService extends ChangeNotifier {
   SettingsService(this.store);
@@ -68,8 +79,9 @@ class SettingsService extends ChangeNotifier {
 
   // ---------------- free vs Premium ----------------
   static const freeThemes = {'neon', 'synth', 'matrix', 'light'};
-  static const freeVisualizers = {VisualizerStyle.wave, VisualizerStyle.pulse};
-  static const freeCoverStyles = {CoverStyle.carousel, CoverStyle.vinyl};
+  /// Every sound animation is free.
+  static final freeVisualizers = VisualizerStyle.values.toSet();
+  static const freeCoverStyles = {CoverStyle.carousel, CoverStyle.glass, CoverStyle.tunnel};
 
   /// Set from main before [load], and whenever Premium is activated.
   bool premium = true;
@@ -86,7 +98,7 @@ class SettingsService extends ChangeNotifier {
   void _applyFreeLimits() {
     if (!freeThemes.contains(presetId)) presetId = 'neon';
     if (!freeVisualizers.contains(visualizerStyle)) visualizerStyle = VisualizerStyle.pulse;
-    if (!freeCoverStyles.contains(coverStyle)) coverStyle = CoverStyle.vinyl;
+    if (!freeCoverStyles.contains(coverStyle)) coverStyle = CoverStyle.glass;
     pickedPrimary = pickedSecondary = null;
     if (backgroundKind == BackgroundKind.animated) {
       backgroundKind = BackgroundKind.none;
@@ -104,11 +116,19 @@ class SettingsService extends ChangeNotifier {
   String? backgroundPath;
   double backgroundDim = 0.55;
   double backgroundBlur = 6;
-  CoverStyle coverStyle = CoverStyle.sleeve;
+  CoverStyle coverStyle = CoverStyle.glass;
 
   void setCoverStyle(CoverStyle s) {
     coverStyle = s;
     notifyListeners();
+    _save();
+  }
+
+  UiStyle uiStyle = UiStyle.crystal;
+
+  void setUiStyle(UiStyle s) {
+    uiStyle = s;
+    _retarget(); // Jardín brings its own fixed colors
     _save();
   }
 
@@ -132,13 +152,16 @@ class SettingsService extends ChangeNotifier {
   /// Swatches the user tapped; null = choose automatically.
   Color? pickedPrimary, pickedSecondary;
 
-  ThemePreset get preset => themePresets.firstWhere((t) => t.id == presetId, orElse: () => themePresets.first);
+  ThemePreset get preset => uiStyle == UiStyle.garden
+      ? gardenPreset
+      : themePresets.firstWhere((t) => t.id == presetId, orElse: () => themePresets.first);
 
   bool get _hasBackground => backgroundKind != BackgroundKind.none;
   bool get _useImage => dynamicColors && imagePalette.isNotEmpty && _hasBackground;
   bool get _useCover => coverColors && _coverPalette.isNotEmpty;
 
   (Color, Color) get _target {
+    if (uiStyle == UiStyle.garden) return (gardenPreset.primary, gardenPreset.secondary);
     // What the user chose by hand always wins.
     if (_useImage && (pickedPrimary != null || pickedSecondary != null)) {
       final auto = bestPair(imagePalette)!;
@@ -235,7 +258,8 @@ class SettingsService extends ChangeNotifier {
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: preset.base,
-      fontFamily: 'Segoe UI',
+      // Jardín reads like a storybook.
+      fontFamily: uiStyle == UiStyle.garden ? 'serif' : 'Segoe UI',
       sliderTheme: SliderThemeData(
         trackHeight: 3,
         activeTrackColor: primary,
@@ -262,6 +286,7 @@ class SettingsService extends ChangeNotifier {
       backgroundBlur = (j['bgBlur'] as num?)?.toDouble() ?? backgroundBlur;
       backgroundAsset = j['bgAsset'] as String?;
       coverStyle = CoverStyle.values.asNameMap()[j['coverStyle']] ?? coverStyle;
+      uiStyle = UiStyle.values.asNameMap()[j['uiStyle']] ?? uiStyle;
       coverOpacity = (j['coverOpacity'] as num?)?.toDouble() ?? coverOpacity;
       final pp = j['pickP'] as int?, ps = j['pickS'] as int?;
       pickedPrimary = pp == null ? null : Color(pp);
@@ -290,6 +315,7 @@ class SettingsService extends ChangeNotifier {
         'bgBlur': backgroundBlur,
         'bgAsset': backgroundAsset,
         'coverStyle': coverStyle.name,
+        'uiStyle': uiStyle.name,
         'coverOpacity': coverOpacity,
         'pickP': pickedPrimary?.toARGB32(),
         'pickS': pickedSecondary?.toARGB32(),

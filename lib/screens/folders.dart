@@ -8,10 +8,15 @@ import 'package:provider/provider.dart';
 import '../services/library_service.dart';
 
 /// Android: asks to read the music on the phone. Always true on Windows.
-Future<bool> ensureMusicPermission({BuildContext? context}) async {
+Future<bool> ensureMusicPermission({BuildContext? context, LibraryService? library}) async {
   if (!Platform.isAndroid) return true;
-  if (await Permission.audio.request().isGranted) return true; // Android 13+
-  if (await Permission.storage.request().isGranted) return true; // Android 12 and older
+  final lib = library ?? (context != null && context.mounted ? context.read<LibraryService>() : null);
+  if (await Permission.audio.request().isGranted || // Android 13+
+      await Permission.storage.request().isGranted) { // Android 12 and older
+    lib?.setPermissionDenied(false);
+    return true;
+  }
+  lib?.setPermissionDenied(true);
   if (context != null && context.mounted) {
     final permanentlyDenied =
         await Permission.audio.isPermanentlyDenied || await Permission.storage.isPermanentlyDenied;

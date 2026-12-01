@@ -23,6 +23,20 @@ const eqPresets = <String, List<double>>{
   'Noche (suave)': [-1, -1, 0, 0.5, 1, 1, 0.5, -1.5, -3, -4],
 };
 
+/// Ready-made sound moods. Slowed, Nightcore and 8D are Premium.
+enum SoundMood { normal, slowed, nightcore, eightD }
+
+extension SoundMoodName on SoundMood {
+  String get label => switch (this) {
+        SoundMood.normal => 'Normal',
+        SoundMood.slowed => 'Slowed + Reverb',
+        SoundMood.nightcore => 'Nightcore',
+        SoundMood.eightD => 'Audio 8D',
+      };
+
+  bool get premium => this != SoundMood.normal;
+}
+
 /// Equalizer, volume levelling and crossfade. Applied to the whole output,
 /// so it affects every song (and the visualizer reacts to the result).
 class AudioFxService extends ChangeNotifier {
@@ -38,6 +52,18 @@ class AudioFxService extends ChangeNotifier {
   List<double> gainsDb = List.filled(bands, 0.0);
   bool normalize = false;
   double crossfadeSeconds = 0;
+
+  // Speed, pitch, reverb and moods.
+  SoundMood mood = SoundMood.normal;
+
+  /// 0.5..1.5; changes the pitch along with the speed, like a turntable.
+  double speed = 1.0;
+
+  /// -12..+12 semitones, without changing the speed.
+  double semitones = 0;
+
+  /// 0..1 amount of echo / room.
+  double reverb = 0;
 
   /// DJ mode: beat-matched automatic mixing (replaces the plain crossfade).
   bool djMode = false;
@@ -68,7 +94,12 @@ class AudioFxService extends ChangeNotifier {
       djMode = j['dj'] as bool? ?? djMode;
       djBeats = (j['djBeats'] as num?)?.toInt() ?? djBeats;
       djTempoMatch = j['djTempo'] as bool? ?? djTempoMatch;
+      mood = SoundMood.values.asNameMap()[j['mood']] ?? mood;
+      speed = (j['speed'] as num?)?.toDouble() ?? speed;
+      semitones = (j['semi'] as num?)?.toDouble() ?? semitones;
+      reverb = (j['reverb'] as num?)?.toDouble() ?? reverb;
     }
+    _applyPlayerFx();
     player.crossfade = Duration(milliseconds: (crossfadeSeconds * 1000).round());
     _applyDj();
     _applyChain();
@@ -84,7 +115,62 @@ class AudioFxService extends ChangeNotifier {
         'dj': djMode,
         'djBeats': djBeats,
         'djTempo': djTempoMatch,
+        'mood': mood.name,
+        'speed': speed,
+        'semi': semitones,
+        'reverb': reverb,
       });
+
+  // ---------------- speed, pitch, reverb, moods ----------------
+
+  /// One tap: sets speed, pitch, reverb and 8D for the mood.
+  void setMood(SoundMood m) {
+    mood = m;
+    final (sp, semi, verb) = switch (m) {
+      SoundMood.normal => (1.0, 0.0, 0.0),
+      SoundMood.slowed => (0.82, 0.0, 0.4),
+      SoundMood.nightcore => (1.25, 0.0, 0.0),
+      SoundMood.eightD => (1.0, 0.0, 0.18),
+    };
+    speed = sp;
+    semitones = semi;
+    reverb = verb;
+    _applyPlayerFx();
+    _applyChain();
+    _changed();
+  }
+
+  void setSpeed(double v) {
+    speed = (v * 100).round() / 100;
+    _applyPlayerFx();
+    notifyListeners();
+  }
+
+  void setSemitones(double v) {
+    semitones = v.roundToDouble();
+    _applyChain();
+    notifyListeners();
+  }
+
+  void setReverb(double v) {
+    reverb = v;
+    _applyChain();
+    notifyListeners();
+  }
+
+  /// Back to how the song really sounds (keeps the EQ).
+  void resetSound() => setMood(SoundMood.normal);
+
+  void _applyPlayerFx() {
+    player.effectSpeed = speed;
+    player.pan8d = mood == SoundMood.eightD;
+    player.applyEffects();
+  }
+
+  /// Free version: Premium moods fall back to normal.
+  void applyFreeMoodLimits() {
+    if (mood.premium) setMood(SoundMood.normal);
+  }
 
   // ---------------- DJ mode ----------------
 
@@ -172,9 +258,10 @@ class AudioFxService extends ChangeNotifier {
 
   // ---------------- crossfade ----------------
 
-  /// Crossfade is Premium: without it, a saved value is switched off.
+  /// Crossfade and the moods are Premium: without it, saved values switch off.
   void applyFreeLimits() {
     if (crossfadeSeconds != 0) setCrossfade(0);
+    applyFreeMoodLimits();
   }
 
   void setCrossfade(double seconds) {
@@ -183,20 +270,38 @@ class AudioFxService extends ChangeNotifier {
     _changed();
   }
 
-  /// Rebuilds the filter chain in a fixed order: EQ -> compressor -> limiter.
+  /// Rebuilds the filter chain in a fixed order:
+  /// EQ -> pitch -> reverb -> compressor -> limiter. Effects that are off are
+  /// left out entirely, so they cost nothing.
   void _applyChain() {
     try {
       final eq = _filters.parametricEqFilter;
+      final pitch = _filters.pitchShiftFilter;
+      final verb = _filters.freeverbFilter;
       final comp = _filters.compressorFilter;
       final lim = _filters.limiterFilter;
       if (lim.isActive) lim.deactivate();
       if (comp.isActive) comp.deactivate();
+      if (verb.isActive) verb.deactivate();
+      if (pitch.isActive) pitch.deactivate();
       if (eq.isActive) eq.deactivate();
       if (eqEnabled) {
         eq.activate();
         eq.stftWindowSize.value = 1024;
         eq.numBands.value = bands.toDouble();
         _applyGains();
+      }
+      if (semitones != 0) {
+        pitch.activate();
+        pitch.wet.value = 1;
+        pitch.semitones.value = semitones;
+      }
+      if (reverb > 0.01) {
+        verb.activate();
+        verb.wet.value = reverb.clamp(0.0, 1.0);
+        verb.roomSize.value = 0.55 + reverb * 0.4; // more reverb = bigger hall
+        verb.damp.value = 0.5;
+        verb.width.value = 1;
       }
       if (normalize) {
         // Gentle leveller: quiet songs come up, loud ones come down.

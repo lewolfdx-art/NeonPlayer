@@ -33,6 +33,13 @@ class PremiumService extends ChangeNotifier {
   String? _code;
   bool _purchased = false;
 
+  /// The owner's master code: unlocks offline, on any phone, as many times as needed.
+  bool master = false;
+
+  /// Free Premium trial: when it started (ms since epoch), or null if never used.
+  int? _trialStart;
+  Timer? _trialTimer;
+
   // Daily allowance of automatic DJ mixes on the free version.
   String _mixDay = '';
   int _mixCount = 0;
@@ -52,14 +59,83 @@ class PremiumService extends ChangeNotifier {
       _purchased = j['bought'] as bool? ?? false;
       _mixDay = j['day'] as String? ?? '';
       _mixCount = j['mixes'] as int? ?? 0;
+      master = j['master'] as bool? ?? false;
+      _trialStart = j['trial'] as int?;
     }
-    // Codes are checked again on every start, so editing the file won't help.
-    isPremium = unlockedBuild || _purchased || (_code != null && validCode(_code!));
-    notifyListeners();
+    _refresh();
     if (Platform.isAndroid) unawaited(_initStore());
   }
 
-  Future<void> _save() => store.write('premium', {'code': _code, 'bought': _purchased, 'day': _mixDay, 'mixes': _mixCount});
+  /// Works out Premium from every source. Codes are checked again on every
+  /// start, so editing the saved file won't help.
+  void _refresh() {
+    isPremium = unlockedBuild ||
+        _purchased ||
+        master ||
+        trialActive ||
+        (_code != null && validCode(_code!) && !isMasterCode(_code!));
+    // Lock again by itself the moment the trial ends.
+    _trialTimer?.cancel();
+    final left = trialLeft;
+    if (left > Duration.zero) _trialTimer = Timer(left, _refresh);
+    notifyListeners();
+  }
+
+  Future<void> _save() => store.write('premium', {
+        'code': _code,
+        'bought': _purchased,
+        'day': _mixDay,
+        'mixes': _mixCount,
+        'master': master,
+        'trial': _trialStart,
+      });
+
+  // ---------------- free trial ----------------
+
+  static const trialLength = Duration(days: 2);
+
+  bool get trialUsed => _trialStart != null;
+
+  Duration get trialLeft {
+    final start = _trialStart;
+    if (start == null) return Duration.zero;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now < start) return Duration.zero; // clock moved back: the trial is over
+    final left = trialLength - Duration(milliseconds: now - start);
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  bool get trialActive => trialLeft > Duration.zero;
+
+  /// True when Premium comes only from the trial (to show the time left).
+  bool get onTrial => trialActive && !_purchased && !master && !unlockedBuild && _code == null;
+
+  /// Starts the 2-day trial. Only once per installation.
+  Future<bool> startTrial() async {
+    if (trialUsed) return false;
+    _trialStart = DateTime.now().millisecondsSinceEpoch;
+    await _save();
+    _refresh();
+    return true;
+  }
+
+  // ---------------- master code ----------------
+
+  /// Its letters come from the private secret, so the public code can't reveal it.
+  static String get masterCode {
+    const body = 'MAESTROX';
+    final s = _signature(body);
+    return 'NEON-MAES-TROX-${s.substring(0, 4)}-${s.substring(4)}';
+  }
+
+  static bool isMasterCode(String input) => normalize(input) == normalize(masterCode);
+
+  /// Lets the owner see the free version without losing the master code.
+  Future<void> setMaster(bool on) async {
+    master = on;
+    await _save();
+    _refresh();
+  }
 
   // ---------------- friend codes ----------------
 
@@ -91,6 +167,10 @@ class PremiumService extends ChangeNotifier {
 
   /// Checks the code's signature here, then claims it on the redeem sheet.
   Future<CodeResult> activateCode(String input) async {
+    if (isMasterCode(input)) {
+      await setMaster(true);
+      return CodeResult.ok;
+    }
     if (!validCode(input)) return CodeResult.invalid;
     if (premiumRedeemUrl.isEmpty) return CodeResult.notConfigured;
     final code = normalize(input);
@@ -176,6 +256,7 @@ class PremiumService extends ChangeNotifier {
 
   @override
   void dispose() {
+    _trialTimer?.cancel();
     _sub?.cancel();
     super.dispose();
   }

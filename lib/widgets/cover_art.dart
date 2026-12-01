@@ -10,7 +10,7 @@ import '../services/settings_service.dart';
 import 'common.dart';
 
 /// The big artwork on the "now playing" screen, in the style the user picked:
-/// album carousel, spinning vinyl, or vinyl sliding out of its sleeve.
+/// album carousel, glass card, tunnel, atom orbits or eclipse.
 class NowPlayingCover extends StatelessWidget {
   const NowPlayingCover({super.key, required this.size});
   final double size;
@@ -20,8 +20,10 @@ class NowPlayingCover extends StatelessWidget {
     final style = context.select<SettingsService, CoverStyle>((s) => s.coverStyle);
     final child = switch (style) {
       CoverStyle.carousel => _Carousel(size: size),
-      CoverStyle.vinyl => _VinylDeck(size: size, withArm: true),
-      CoverStyle.sleeve => _Sleeve(size: size),
+      CoverStyle.glass => _GlassCard(size: size),
+      CoverStyle.tunnel => _Painted(size: size, coverScale: 0.46, back: _TunnelPainter.new, square: true),
+      CoverStyle.orbit => _Painted(size: size, coverScale: 0.4, back: _OrbitGlowPainter.new, front: _OrbitPainter.new),
+      CoverStyle.eclipse => _Painted(size: size, coverScale: 0.46, back: _EclipsePainter.new, front: _EclipseRimPainter.new),
     };
     return AnimatedSwitcher(duration: const Duration(milliseconds: 350), child: KeyedSubtree(key: ValueKey(style), child: child));
   }
@@ -136,7 +138,7 @@ class _Framed extends StatelessWidget {
   }
 }
 
-// ------------------------------------------------------------------- vinyl ---
+// ----------------------------------------------------- spinning (DJ decks) ---
 
 /// Spins while the music plays and coasts to a stop when it pauses.
 class _Spinner extends StatefulWidget {
@@ -173,202 +175,6 @@ class _SpinnerState extends State<_Spinner> with SingleTickerProviderStateMixin 
 
   @override
   Widget build(BuildContext context) => RotationTransition(turns: _c, child: widget.child);
-}
-
-/// The record itself: grooves, cover as the center label, neon rim.
-class _Record extends StatelessWidget {
-  const _Record({required this.track, required this.size});
-  final Track? track;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.watch<SettingsService>();
-    final label = size * 0.4;
-    return SizedBox.square(
-      dimension: size,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          CustomPaint(size: Size.square(size), painter: _RecordPainter(s.primary, s.secondary)),
-          ClipOval(child: Cover(track: track, size: label, radius: 0)),
-          // Spindle hole.
-          Container(
-            width: size * 0.035,
-            height: size * 0.035,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: s.preset.base, border: Border.all(color: Colors.white24)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RecordPainter extends CustomPainter {
-  _RecordPainter(this.c1, this.c2);
-  final Color c1, c2;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final r = size.width / 2;
-    // Neon rim glow.
-    canvas.drawCircle(c, r * 0.985, Paint()
-      ..color = c1.withValues(alpha: 0.55)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.06));
-    // Vinyl body.
-    canvas.drawCircle(c, r * 0.97, Paint()
-      ..shader = ui.Gradient.radial(c, r, [const Color(0xFF1B1B22), const Color(0xFF09090C)], [0.35, 1]));
-    // Grooves.
-    final groove = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = max(0.6, r / 220);
-    for (var i = 0; i < 46; i++) {
-      final rr = r * (0.24 + i * 0.0158);
-      groove.color = Colors.white.withValues(alpha: i.isEven ? 0.05 : 0.025);
-      canvas.drawCircle(c, rr, groove);
-    }
-    // A few brighter "track gaps".
-    for (final f in [0.42, 0.6, 0.78]) {
-      canvas.drawCircle(c, r * f, Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = r / 90
-        ..color = Colors.black);
-    }
-    // Light catching the grooves (turns with the record, like the real thing).
-    final sheen = Paint()
-      ..shader = ui.Gradient.sweep(c, [
-        Colors.white.withValues(alpha: 0),
-        Colors.white.withValues(alpha: 0.13),
-        Colors.white.withValues(alpha: 0),
-        Colors.white.withValues(alpha: 0),
-        c2.withValues(alpha: 0.12),
-        Colors.white.withValues(alpha: 0),
-      ], [0, 0.08, 0.2, 0.5, 0.58, 0.7]);
-    canvas.drawCircle(c, r * 0.96, sheen);
-    // Thin neon edge.
-    canvas.drawCircle(c, r * 0.97, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = r / 70
-      ..shader = ui.Gradient.sweep(c, [c1, c2, c1], [0, 0.5, 1]));
-  }
-
-  @override
-  bool shouldRepaint(covariant _RecordPainter old) => old.c1 != c1 || old.c2 != c2;
-}
-
-/// Turntable view: spinning record with a tone arm that drops on play.
-class _VinylDeck extends StatelessWidget {
-  const _VinylDeck({required this.size, required this.withArm});
-  final double size;
-  final bool withArm;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.watch<PlayerService>();
-    final record = size * 1.0;
-    return SizedBox(
-      width: size * 1.12,
-      height: size * 1.06,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned(
-            left: size * 0.02,
-            top: size * 0.06,
-            child: _Spinner(playing: p.playing, child: _Record(track: p.current, size: record)),
-          ),
-          if (withArm)
-            Positioned(
-              right: 0,
-              top: 0,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: p.playing ? 1 : 0),
-                duration: const Duration(milliseconds: 600),
-                curve: Curves.easeInOutCubic,
-                builder: (_, v, _) => _ToneArm(size: size, down: v),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ToneArm extends StatelessWidget {
-  const _ToneArm({required this.size, required this.down});
-  final double size;
-  final double down; // 0 = resting, 1 = on the record
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.watch<SettingsService>();
-    final w = size * 0.42, h = size * 0.78;
-    return SizedBox(
-      width: w,
-      height: h,
-      child: CustomPaint(painter: _ArmPainter(down, s.primary)),
-    );
-  }
-}
-
-class _ArmPainter extends CustomPainter {
-  _ArmPainter(this.down, this.accent);
-  final double down;
-  final Color accent;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final pivot = Offset(size.width * 0.78, size.width * 0.18);
-    final angle = ui.lerpDouble(-0.12, 0.42, down)!; // swings onto the record
-    canvas.save();
-    canvas.translate(pivot.dx, pivot.dy);
-    canvas.rotate(angle);
-    final len = size.height * 0.82;
-    final arm = Paint()
-      ..color = const Color(0xFFE8E8EE)
-      ..strokeWidth = size.width * 0.055
-      ..strokeCap = StrokeCap.round;
-    // Shadow.
-    canvas.drawLine(const Offset(6, 8), Offset(6, len + 8), Paint()
-      ..color = Colors.black.withValues(alpha: 0.45)
-      ..strokeWidth = size.width * 0.06
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
-    canvas.drawLine(Offset.zero, Offset(0, len * 0.86), arm);
-    // Angled headshell with the needle.
-    final head = Path()
-      ..moveTo(-size.width * 0.05, len * 0.84)
-      ..lineTo(size.width * 0.07, len * 0.84)
-      ..lineTo(size.width * 0.02, len)
-      ..lineTo(-size.width * 0.09, len)
-      ..close();
-    canvas.drawPath(head, Paint()..color = const Color(0xFFCFCFD8));
-    canvas.drawCircle(Offset(-size.width * 0.035, len), size.width * 0.018, Paint()..color = accent);
-    canvas.restore();
-    // Pivot base.
-    canvas.drawCircle(pivot, size.width * 0.13, Paint()..color = const Color(0xFF2A2A33));
-    canvas.drawCircle(pivot, size.width * 0.085, Paint()..color = const Color(0xFFE8E8EE));
-    canvas.drawCircle(pivot, size.width * 0.035, Paint()..color = accent);
-  }
-
-  @override
-  bool shouldRepaint(covariant _ArmPainter old) => old.down != down || old.accent != accent;
-}
-
-// ------------------------------------------------------------------ sleeve ---
-
-/// "Picture disc": a single vinyl record with the album cover printed across
-/// the whole disc, grooves and shine on top, spinning while the music plays.
-class _Sleeve extends StatelessWidget {
-  const _Sleeve({required this.size});
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.watch<PlayerService>();
-    final s = context.watch<SettingsService>();
-    return PictureDisc(track: p.current, size: size * 1.02, playing: p.playing, color1: s.primary, color2: s.secondary);
-  }
 }
 
 /// A vinyl with [track]'s cover printed on it. Also used by the mixer decks.
@@ -481,4 +287,360 @@ class _PictureDiscPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PictureDiscPainter old) => old.c1 != c1 || old.c2 != c2;
+}
+
+// ------------------------------------------------- animated cover styles ---
+
+/// Gives [builder] a time value (0..1, one loop every 12 s) that only moves
+/// while the music plays, so the cover freezes on pause.
+class _Animated extends StatefulWidget {
+  const _Animated({required this.builder});
+  final Widget Function(BuildContext context, double t) builder;
+
+  @override
+  State<_Animated> createState() => _AnimatedState();
+}
+
+class _AnimatedState extends State<_Animated> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(seconds: 12));
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final playing = context.select<PlayerService, bool>((p) => p.playing);
+    if (playing && !_c.isAnimating) _c.repeat();
+    if (!playing && _c.isAnimating) _c.stop();
+    return AnimatedBuilder(animation: _c, builder: (ctx, _) => widget.builder(ctx, _c.value));
+  }
+}
+
+typedef _PainterBuilder = CustomPainter Function(double t, Color c1, Color c2);
+
+/// The cover in the middle, with light painted behind ([back]) and over ([front]) it.
+class _Painted extends StatelessWidget {
+  const _Painted({required this.size, required this.coverScale, this.back, this.front, this.square = false});
+  final double size;
+  final double coverScale;
+  final _PainterBuilder? back, front;
+
+  /// Square cover (tunnel) instead of a round one.
+  final bool square;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.watch<PlayerService>();
+    final s = context.watch<SettingsService>();
+    final d = size * 1.06;
+    final cover = d * coverScale;
+    final art = square
+        ? DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: s.primary.withValues(alpha: 0.8), width: 1.5),
+              boxShadow: [BoxShadow(color: s.primary.withValues(alpha: 0.4), blurRadius: 22)],
+            ),
+            child: Cover(track: p.current, size: cover, radius: 9),
+          )
+        : ClipOval(child: Cover(track: p.current, size: cover, radius: 0));
+    return SizedBox.square(
+      dimension: d,
+      child: _Animated(
+        builder: (_, t) => Stack(alignment: Alignment.center, children: [
+          if (back != null) CustomPaint(size: Size.square(d), painter: back!(t, s.primary, s.secondary)),
+          art,
+          if (front != null) CustomPaint(size: Size.square(d), painter: front!(t, s.primary, s.secondary)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// "Cristal": the cover printed on a floating pane of glass with a neon edge,
+/// slowly tilting in 3D while a reflection slides across it.
+class _GlassCard extends StatelessWidget {
+  const _GlassCard({required this.size});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.watch<PlayerService>();
+    final s = context.watch<SettingsService>();
+    final w = size * 0.8;
+    final r = BorderRadius.circular(26);
+    return SizedBox.square(
+      dimension: size * 1.06,
+      child: _Animated(builder: (_, t) {
+        final a = t * 2 * pi;
+        final shine = (t * 3) % 1; // the reflection crosses three times per loop
+        return Center(
+          child: Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()
+              ..setEntry(3, 2, 0.0015)
+              ..translateByDouble(0, sin(a * 2) * 6, 0, 1)
+              ..rotateY(sin(a) * 0.3)
+              ..rotateX(cos(a * 2) * 0.08),
+            child: Container(
+              width: w,
+              height: w,
+              decoration: BoxDecoration(
+                borderRadius: r,
+                border: Border.all(color: s.primary.withValues(alpha: 0.85), width: 1.6),
+                boxShadow: [
+                  BoxShadow(color: s.primary.withValues(alpha: 0.45), blurRadius: 26),
+                  BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 30, offset: const Offset(0, 18)),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: r,
+                child: Stack(fit: StackFit.expand, children: [
+                  Opacity(opacity: 0.88, child: Cover(track: p.current, size: w, radius: 0)),
+                  // Glass: lighter at the top left, clear below.
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Colors.white.withValues(alpha: 0.32), Colors.white.withValues(alpha: 0.04), s.primary.withValues(alpha: 0.12)],
+                        stops: const [0, 0.5, 1],
+                      ),
+                    ),
+                  ),
+                  // Moving reflection band.
+                  Transform.translate(
+                    offset: Offset((shine * 2.6 - 1.3) * w, 0),
+                    child: Transform.rotate(
+                      angle: 0.5,
+                      child: Center(
+                        child: Container(
+                          width: w * 0.22,
+                          height: w * 2,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(colors: [
+                              Colors.white.withValues(alpha: 0),
+                              Colors.white.withValues(alpha: 0.28),
+                              Colors.white.withValues(alpha: 0),
+                            ]),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        );
+      }),
+    );
+  }
+}
+
+/// "Túnel": square frames flying out of the cover into the distance, like
+/// looking up through concrete beams.
+class _TunnelPainter extends CustomPainter {
+  _TunnelPainter(this.t, this.c1, this.c2);
+  final double t;
+  final Color c1, c2;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final full = size.width;
+    const inner = 0.46; // cover size, as a share of the box
+    // Perspective lines from the cover's corners and sides to the edge.
+    final rail = Paint()
+      ..strokeWidth = 1
+      ..color = Colors.white.withValues(alpha: 0.18);
+    for (var i = 0; i < 8; i++) {
+      final ang = i * pi / 4 + pi / 4;
+      final k = i.isEven ? sqrt2 : 1.0; // corners sit farther out
+      final from = c + Offset(cos(ang), sin(ang)) * (full * inner / 2 * k);
+      final to = c + Offset(cos(ang), sin(ang)) * (full / 2 * k);
+      canvas.drawLine(from, to, rail);
+    }
+    // Frames: born at the cover, growing and fading toward the edge.
+    const n = 9;
+    for (var i = 0; i < n; i++) {
+      final f = (i / n + t * 3) % 1;
+      final side = full * (inner + (1 - inner) * pow(f, 1.4));
+      final alpha = sin(pi * f) * 0.75;
+      canvas.save();
+      canvas.translate(c.dx, c.dy);
+      canvas.rotate(f * 0.35);
+      final rect = Rect.fromCenter(center: Offset.zero, width: side, height: side);
+      final rr = RRect.fromRectAndRadius(rect, Radius.circular(side * 0.04));
+      canvas.drawRRect(rr, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2 + f * 6
+        ..color = Color.lerp(c1, c2, f)!.withValues(alpha: alpha * 0.35)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
+      canvas.drawRRect(rr, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1 + f * 2
+        ..color = Colors.white.withValues(alpha: alpha * 0.7));
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TunnelPainter old) => old.t != t || old.c1 != c1 || old.c2 != c2;
+}
+
+/// "Eclipse": the cover is the moon in front of the sun. A pulsing corona,
+/// rays of light, and a bright "diamond ring" running around the edge.
+class _EclipsePainter extends CustomPainter {
+  _EclipsePainter(this.t, this.c1, this.c2);
+  final double t;
+  final Color c1, c2;
+
+  static const coverShare = 0.46;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.width / 2;
+    final moon = r * coverShare;
+    final a = t * 2 * pi;
+    final pulse = 0.85 + 0.15 * sin(a * 6);
+    // Corona.
+    canvas.drawCircle(c, r, Paint()
+      ..shader = ui.Gradient.radial(c, r * 0.95 * pulse, [
+        Colors.white.withValues(alpha: 0.9),
+        c1.withValues(alpha: 0.55),
+        c2.withValues(alpha: 0.15),
+        Colors.transparent,
+      ], [coverShare, coverShare + 0.08, 0.7, 1]));
+    // Rays of different lengths that breathe.
+    for (var i = 0; i < 60; i++) {
+      final ang = i * 2 * pi / 60 + a * 0.2;
+      final len = 0.1 + 0.18 * (0.5 + 0.5 * sin(a * 3 + i * 1.7));
+      final p1 = c + Offset(cos(ang), sin(ang)) * (moon * 1.04);
+      final p2 = c + Offset(cos(ang), sin(ang)) * (moon + r * len);
+      canvas.drawLine(p1, p2, Paint()
+        ..strokeWidth = i.isEven ? 1.6 : 0.8
+        ..color = Colors.white.withValues(alpha: 0.35));
+    }
+    // The diamond ring: a burst of light sliding around the rim.
+    final spot = c + Offset(cos(a), sin(a)) * moon;
+    canvas.drawCircle(spot, r * 0.12, Paint()
+      ..color = Colors.white.withValues(alpha: 0.8)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.08));
+    canvas.drawCircle(spot, r * 0.025, Paint()..color = Colors.white);
+    // Lens flare streak.
+    canvas.drawLine(spot - Offset(r * 0.35, 0), spot + Offset(r * 0.35, 0), Paint()
+      ..strokeWidth = 2
+      ..shader = ui.Gradient.linear(spot - Offset(r * 0.35, 0), spot + Offset(r * 0.35, 0),
+          [Colors.transparent, Colors.white, Colors.transparent]));
+  }
+
+  @override
+  bool shouldRepaint(covariant _EclipsePainter old) => old.t != t || old.c1 != c1 || old.c2 != c2;
+}
+
+/// Dark edge over the cover, so it reads as the moon's shadow.
+class _EclipseRimPainter extends CustomPainter {
+  _EclipseRimPainter(this.t, this.c1, this.c2);
+  final double t;
+  final Color c1, c2;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final moon = size.width / 2 * _EclipsePainter.coverShare;
+    canvas.drawCircle(c, moon, Paint()
+      ..shader = ui.Gradient.radial(c, moon, [Colors.transparent, Colors.black.withValues(alpha: 0.55)], [0.7, 1]));
+  }
+
+  @override
+  bool shouldRepaint(covariant _EclipseRimPainter old) => false;
+}
+
+/// Orbit draws its core glow behind the cover.
+class _OrbitGlowPainter extends CustomPainter {
+  _OrbitGlowPainter(this.t, this.c1, this.c2);
+  final double t;
+  final Color c1, c2;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.width / 2;
+    canvas.drawCircle(c, r * 0.5, Paint()
+      ..shader = ui.Gradient.radial(c, r * 0.5, [Colors.white.withValues(alpha: 0.55), Colors.transparent], [0.7, 1]));
+  }
+
+  @override
+  bool shouldRepaint(covariant _OrbitGlowPainter old) => false;
+}
+
+/// Atom: tilted orbits with particles of light circling a glowing core,
+/// over a field of twinkling dust.
+class _OrbitPainter extends CustomPainter {
+  _OrbitPainter(this.t, this.c1, this.c2);
+  final double t;
+  final Color c1, c2;
+
+  static final _dust = List.generate(70, (i) {
+    final rnd = Random(i * 7919);
+    return (rnd.nextDouble() * 2 * pi, 0.25 + rnd.nextDouble() * 0.75, rnd.nextDouble());
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.width / 2;
+    final a = t * 2 * pi;
+
+    // Twinkling dust.
+    for (final (ang, dist, phase) in _dust) {
+      final twinkle = 0.3 + 0.7 * (0.5 + 0.5 * sin(a * 4 + phase * 2 * pi));
+      final pos = c + Offset(cos(ang + a * 0.1), sin(ang + a * 0.1)) * (r * dist);
+      canvas.drawCircle(pos, 0.6 + phase * 1.2, Paint()..color = Colors.white.withValues(alpha: 0.5 * twinkle));
+    }
+
+    // Core flare.
+    canvas.drawCircle(c, r * 0.24, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = Colors.white.withValues(alpha: 0.85)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.02));
+
+    // Three tilted orbits, each with a particle and a short tail.
+    const tilts = [0.0, pi / 3, 2 * pi / 3];
+    const speeds = [1.0, -1.4, 1.8];
+    for (var i = 0; i < 3; i++) {
+      canvas.save();
+      canvas.translate(c.dx, c.dy);
+      canvas.rotate(tilts[i] + a * 0.15);
+      final rect = Rect.fromCenter(center: Offset.zero, width: r * 1.8, height: r * 0.62);
+      final col = i == 1 ? c2 : c1;
+      canvas.drawOval(rect, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4
+        ..color = col.withValues(alpha: 0.35)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 4));
+      canvas.drawOval(rect, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = Colors.white.withValues(alpha: 0.7));
+      final pa = a * speeds[i] * 2 + i * 2.1;
+      for (var k = 0; k < 8; k++) {
+        final q = pa - k * 0.06 * speeds[i].sign;
+        final pos = Offset(cos(q) * rect.width / 2, sin(q) * rect.height / 2);
+        canvas.drawCircle(pos, r * (0.03 - k * 0.003), Paint()
+          ..color = Colors.white.withValues(alpha: 1 - k / 8)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.015));
+      }
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _OrbitPainter old) => old.t != t || old.c1 != c1 || old.c2 != c2;
 }

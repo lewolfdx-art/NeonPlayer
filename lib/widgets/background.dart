@@ -43,6 +43,29 @@ class AppBackground extends StatelessWidget {
           child: layer,
         );
       }
+    } else if (s.uiStyle == UiStyle.garden) {
+      // Jardín: night forest, deep green, with warm lantern light low on both sides.
+      layer = DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF0B1410), Color(0xFF070C08), Color(0xFF0E1309)],
+          ),
+        ),
+        child: Stack(fit: StackFit.expand, children: [
+          for (final (x, y) in [(-0.9, 0.7), (0.95, 0.55), (0.1, 1.0)])
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(x, y),
+                  radius: 0.55,
+                  colors: [s.primary.withValues(alpha: 0.16), Colors.transparent],
+                ),
+              ),
+            ),
+        ]),
+      );
     } else {
       layer = DecoratedBox(
         decoration: BoxDecoration(

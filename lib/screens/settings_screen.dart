@@ -4,13 +4,19 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../services/audio_fx_service.dart';
+import '../services/backup_service.dart';
+import '../services/cover_finder.dart';
 import '../services/library_service.dart';
 import '../services/premium_service.dart';
 import '../services/settings_service.dart';
+import '../widgets/alarm_settings.dart';
 import '../widgets/common.dart';
 import '../widgets/equalizer_panel.dart';
+import '../widgets/gallery_picker.dart';
 import '../widgets/palette_picker.dart';
 import '../widgets/premium_sheet.dart';
+import 'duplicates_screen.dart';
 import 'folders.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -20,7 +26,8 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<SettingsService>();
     final lib = context.watch<LibraryService>();
-    final pro = context.watch<PremiumService>().isPremium;
+    final premium = context.watch<PremiumService>();
+    final pro = premium.isPremium;
 
     Widget card(String title, List<Widget> children) => Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
@@ -40,7 +47,27 @@ class SettingsScreen extends StatelessWidget {
       children: [
         const SectionTitle('Ajustes'),
         card('NeonPlayer Premium', [
-          if (pro)
+          if (premium.master)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.key_rounded),
+              title: const Text('Código maestro activo'),
+              subtitle: const Text('Todo desbloqueado en este teléfono.'),
+              trailing: TextButton(onPressed: () => premium.setMaster(false), child: const Text('Ver versión gratis')),
+            )
+          else if (premium.onTrial) ...[
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.card_giftcard_rounded),
+              title: const Text('Prueba Premium activa'),
+              subtitle: Text(_timeLeft(premium.trialLeft)),
+            ),
+            FilledButton.icon(
+              onPressed: () => showPremiumSheet(context),
+              icon: const Icon(Icons.star_rounded),
+              label: const Text('Quedarme con Premium'),
+            ),
+          ] else if (pro)
             const ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.verified_rounded), title: Text('Premium activado. ¡Gracias!'))
           else ...[
             const Text('Mezclador DJ, 14 temas, fondos de video y más.'),
@@ -54,6 +81,24 @@ class SettingsScreen extends StatelessWidget {
         ]),
         card('Sonido', const [EqualizerPanel()]),
         card('Tema', [
+          const Text('Estilo de la app', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          // Chips wrap onto a second line on narrow phones.
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final (style, icon, name) in const [
+              (UiStyle.crystal, Icons.blur_on_rounded, 'Cristal'),
+              (UiStyle.classic, Icons.layers_rounded, 'Clásico'),
+              (UiStyle.garden, Icons.local_florist_rounded, 'Jardín'),
+            ])
+              ChoiceChip(
+                avatar: Icon(icon, size: 16),
+                label: Text(name),
+                selected: s.uiStyle == style,
+                showCheckmark: false,
+                onSelected: (_) => s.setUiStyle(style),
+              ),
+          ]),
+          const SizedBox(height: 10),
           _slider('Opacidad del Álbum', s.coverOpacity, 0.25, 1, s.setCoverOpacity),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -251,11 +296,13 @@ class SettingsScreen extends StatelessWidget {
               trailing: IconButton(icon: const Icon(Icons.remove_circle_outline), onPressed: () => lib.removeFolder(f)),
             ),
           Wrap(spacing: 10, runSpacing: 10, children: [
-            FilledButton.icon(
-              onPressed: () => pickMusicFolder(context),
-              icon: const Icon(Icons.create_new_folder_outlined),
-              label: const Text('Añadir carpeta'),
-            ),
+            // On the phone the music is found on its own; folders are only for PC disks and USB drives.
+            if (!Platform.isAndroid)
+              FilledButton.icon(
+                onPressed: () => pickMusicFolder(context),
+                icon: const Icon(Icons.create_new_folder_outlined),
+                label: const Text('Añadir carpeta'),
+              ),
             OutlinedButton.icon(
               onPressed: lib.scanning ? null : lib.rescan,
               icon: const Icon(Icons.refresh),
@@ -263,8 +310,53 @@ class SettingsScreen extends StatelessWidget {
             ),
           ]),
         ]),
+        if (Platform.isAndroid) card('Despertador musical', const [AlarmSettings()]),
+        card('Herramientas', [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.content_copy_rounded),
+            title: const Text('Canciones repetidas'),
+            subtitle: const Text('Encuentra copias de la misma canción y limpia.'),
+            onTap: () => DuplicatesScreen.open(context),
+          ),
+          const _CoverBatchTile(),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.backup_outlined),
+            title: const Text('Copia de seguridad'),
+            subtitle: const Text('Listas, favoritos, estadísticas y ajustes en un archivo, para tu próximo teléfono.'),
+            trailing: PopupMenuButton<String>(
+              onSelected: (v) => v == 'out' ? _backupOut(context) : _backupIn(context),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'out', child: Text('Guardar copia…')),
+                PopupMenuItem(value: 'in', child: Text('Restaurar copia…')),
+              ],
+            ),
+            onTap: () => _backupOut(context),
+          ),
+        ]),
       ],
     );
+  }
+
+  Future<void> _backupOut(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await BackupService.export(context.read<LibraryService>());
+    if (ok) messenger.showSnackBar(const SnackBar(content: Text('Copia guardada. Guárdala en Drive o envíatela para no perderla.')));
+  }
+
+  Future<void> _backupIn(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final n = await BackupService.import(context.read<LibraryService>(), context.read<SettingsService>(), context.read<AudioFxService>());
+    messenger.showSnackBar(SnackBar(
+      content: Text(n == null ? 'Ese archivo no es una copia de NeonPlayer.' : 'Copia restaurada. $n canciones de tus listas y favoritos encontradas.'),
+    ));
+  }
+
+  static String _timeLeft(Duration d) {
+    if (d.inHours >= 24) return 'Te queda 1 día y ${d.inHours - 24} h';
+    if (d.inHours >= 1) return 'Te quedan ${d.inHours} h';
+    return 'Te quedan ${d.inMinutes} min';
   }
 
   Widget _slider(String label, double v, double min, double max, ValueChanged<double> onChanged) => Row(children: [
@@ -278,13 +370,23 @@ class SettingsScreen extends StatelessWidget {
       showPremiumSheet(context, feature: 'Tener más de un fondo');
       return;
     }
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: pro
-          ? ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'mp4', 'mov', 'webm', 'mkv', '3gp']
-          : ['jpg', 'jpeg', 'png', 'bmp'], // free version: one still image
-    );
-    var paths = files.map((f) => f.path).whereType<String>().toList();
+    var paths = <String>[];
+    // Phone: show its own pictures first, so nobody has to look for a folder.
+    if (Platform.isAndroid) {
+      final picked = await pickFromGallery(context,
+          extensions: pro ? {'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'} : {'jpg', 'jpeg', 'png', 'bmp'});
+      if (picked == null || !context.mounted) return;
+      if (picked != otherFiles) paths = [picked];
+    }
+    if (paths.isEmpty) {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: pro
+            ? ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'mp4', 'mov', 'webm', 'mkv', '3gp']
+            : ['jpg', 'jpeg', 'png', 'bmp'], // free version: one still image
+      );
+      paths = files.map((f) => f.path).whereType<String>().toList();
+    }
     if (!pro) paths = paths.take(1).toList();
     if (paths.isEmpty || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -323,5 +425,64 @@ class SettingsScreen extends StatelessWidget {
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(err ?? '¡Fondo animado listo!')));
+  }
+}
+
+/// Premium: finds the official cover for every song that has none, one at a
+/// time (the open database asks for at most one request per second).
+class _CoverBatchTile extends StatefulWidget {
+  const _CoverBatchTile();
+
+  @override
+  State<_CoverBatchTile> createState() => _CoverBatchTileState();
+}
+
+class _CoverBatchTileState extends State<_CoverBatchTile> {
+  bool _running = false;
+  int _done = 0, _found = 0, _total = 0;
+
+  Future<void> _run() async {
+    final lib = context.read<LibraryService>();
+    final todo = lib.tracks.where((t) => t.coverPath == null).toList();
+    if (todo.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Todas tus canciones ya tienen carátula.')));
+      return;
+    }
+    setState(() {
+      _running = true;
+      _done = _found = 0;
+      _total = todo.length;
+    });
+    for (final t in todo) {
+      if (!mounted || !_running) break;
+      final path = await CoverFinder.find(title: t.title, artist: t.artist, dir: lib.store.coversDir);
+      if (path != null) {
+        await lib.editTrack(t, cover: path);
+        _found++;
+      }
+      if (mounted) setState(() => _done++);
+    }
+    if (!mounted) return;
+    setState(() => _running = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Listo: encontré $_found carátulas de $_total.')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pro = context.watch<PremiumService>().isPremium;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.image_search_rounded),
+      title: lockedLabel('Carátulas automáticas', !pro),
+      subtitle: _running
+          ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Buscando $_done de $_total · $_found encontradas'),
+              const SizedBox(height: 4),
+              LinearProgressIndicator(value: _total == 0 ? null : _done / _total),
+            ])
+          : const Text('Busca la portada oficial de las canciones que no tienen (MusicBrainz).'),
+      trailing: _running ? IconButton(icon: const Icon(Icons.stop_rounded), onPressed: () => setState(() => _running = false)) : null,
+      onTap: _running ? null : () => pro ? _run() : showPremiumSheet(context, feature: 'Las carátulas automáticas'),
+    );
   }
 }

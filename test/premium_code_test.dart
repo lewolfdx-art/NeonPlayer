@@ -25,4 +25,16 @@ void main() {
     expect(PremiumService.validCode('NEON-AAAA-BBBB-CCCC-DDDD'), isFalse);
     expect(PremiumService.validCode(''), isFalse);
   });
+
+  test('master code is recognised however it is typed, and is not a friend code', () {
+    final m = PremiumService.masterCode;
+    // Writes it next to the friend codes (private folder, never published).
+    File('releases/codigo-maestro.txt').writeAsStringSync('$m\n');
+    expect(PremiumService.isMasterCode(m), isTrue);
+    expect(PremiumService.isMasterCode(m.toLowerCase().replaceAll('-', ' ')), isTrue);
+    expect(PremiumService.isMasterCode('NEON-MAES-TROX-AAAA-AAAA'), isFalse);
+    for (final c in codes) {
+      expect(PremiumService.isMasterCode(c), isFalse);
+    }
+  });
 }

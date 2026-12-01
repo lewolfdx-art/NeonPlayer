@@ -33,7 +33,7 @@ class _HomeShellState extends State<HomeShell> {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         final lib = context.read<LibraryService>();
         if (!lib.autoScan && lib.folders.isEmpty) return;
-        if (await ensureMusicPermission()) await lib.rescan();
+        if (await ensureMusicPermission(library: lib)) await lib.rescan();
       });
     }
   }

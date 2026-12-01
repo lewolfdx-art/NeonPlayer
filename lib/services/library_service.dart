@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -6,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/track.dart';
+import 'device_media.dart';
 import 'name_parser.dart';
 import 'json_store.dart';
 
@@ -30,11 +32,31 @@ class LibraryService extends ChangeNotifier {
   /// One entry per finished listen: {path, at(ms since epoch), ms listened}
   List<Map<String, dynamic>> history = [];
 
+  /// Corrections made in the song editor: path -> {title, artist, album, genre, cover}.
+  /// Kept inside the app; the music files themselves are never changed.
+  Map<String, Map<String, String>> edits = {};
+
+  /// Songs hidden from the library (e.g. duplicates the user cleaned up).
+  Set<String> hidden = {};
+
   /// Find music anywhere on the device (phone storage, SD card, Windows "Música"),
   /// not only in the folders the user picked.
   bool autoScan = true;
 
   bool scanning = false;
+
+  /// True once a scan finished in this session (so "nothing found" is real).
+  bool scannedOnce = false;
+
+  /// The user said no to the music permission (Android).
+  bool permissionDenied = false;
+
+  void setPermissionDenied(bool v) {
+    if (permissionDenied == v) return;
+    permissionDenied = v;
+    notifyListeners();
+  }
+
   int scanDone = 0;
   int scanTotal = 0;
 
@@ -58,6 +80,11 @@ class LibraryService extends ChangeNotifier {
     }
     final h = await store.read('history');
     if (h is List) history = h.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final ed = await store.read('edits');
+    if (ed is Map) edits = ed.map((k, v) => MapEntry(k as String, Map<String, String>.from(v as Map)));
+    final hid = await store.read('hidden');
+    if (hid is List) hidden = hid.cast<String>().toSet();
+    tracks = _applyEdits(tracks);
     _reindex();
     notifyListeners();
   }
@@ -126,8 +153,26 @@ class LibraryService extends ChangeNotifier {
     'telegram audio', 'miui', 'cache', 'thumbnails', r'$recycle.bin', 'system volume information',
   };
 
+  /// System folders, plus anything from WhatsApp (voice notes, audios, documents,
+  /// WhatsApp Business...): chat audio is not the user's music.
+  static bool _skipDir(String name) {
+    final n = name.toLowerCase();
+    return n.startsWith('.') || _skipDirs.contains(n) || n.contains('whatsapp');
+  }
+
   /// Shorter files are usually beeps, voice notes or app sounds.
   static const _minBytes = 150 * 1024;
+
+  /// Same rules as the folder walk, for a path that came from Android's media list.
+  static Future<bool> _isMusicFile(String path) async {
+    if (!supportedExtensions.contains(p.extension(path).toLowerCase())) return false;
+    if (p.split(p.dirname(path)).any(_skipDir)) return false;
+    try {
+      return await File(path).length() >= _minBytes;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Recursive walk that skips hidden and system folders.
   Future<void> _walk(Directory dir, Set<String> out, {int depth = 0}) async {
@@ -138,7 +183,7 @@ class LibraryService extends ChangeNotifier {
         final name = p.basename(e.path);
         if (name.startsWith('.')) continue;
         if (e is Directory) {
-          if (!_skipDirs.contains(name.toLowerCase())) subdirs.add(e);
+          if (!_skipDir(name)) subdirs.add(e);
         } else if (e is File && supportedExtensions.contains(p.extension(name).toLowerCase())) {
           try {
             if (await e.length() >= _minBytes) out.add(e.path);
@@ -163,6 +208,12 @@ class LibraryService extends ChangeNotifier {
 
     final roots = <String>{...folders, if (autoScan) ...await deviceRoots()};
     final found = <String>{}; // a Set, so overlapping folders don't duplicate songs
+    // Android already knows every song on the phone: start from its list.
+    if (autoScan) {
+      for (final f in await DeviceMedia.audio()) {
+        if (await _isMusicFile(f)) found.add(f);
+      }
+    }
     for (final root in roots) {
       final dir = Directory(root);
       if (await dir.exists()) await _walk(dir, found);
@@ -202,12 +253,93 @@ class LibraryService extends ChangeNotifier {
       notifyListeners();
     }
 
-    tracks = _unifyArtists(result);
+    tracks = _applyEdits(_unifyArtists(result));
     await store.write('parser', nameParserVersion);
     _reindex();
     await store.write('tracks', tracks.map((t) => t.toJson()).toList());
     scanning = false;
+    scannedOnce = true;
     notifyListeners();
+  }
+
+  // ---------- song editor ----------
+
+  /// The user's corrections win over what the file says; hidden songs drop out.
+  List<Track> _applyEdits(List<Track> list) => [
+        for (final t in list)
+          if (!hidden.contains(t.path))
+            if (edits[t.path] case final e?)
+              t.copyWith(title: e['title'], artist: e['artist'], album: e['album'], genre: e['genre'], coverPath: e['cover'])
+            else
+              t,
+      ];
+
+  bool isEdited(Track t) => edits.containsKey(t.path);
+
+  /// Saves corrections for one song. Empty fields keep what the file says.
+  Future<void> editTrack(Track t, {String? title, String? artist, String? album, String? genre, String? cover}) async {
+    final e = Map<String, String>.from(edits[t.path] ?? {});
+    void put(String k, String? v) {
+      if (v == null) return;
+      if (v.trim().isEmpty) {
+        e.remove(k);
+      } else {
+        e[k] = v.trim();
+      }
+    }
+
+    put('title', title);
+    put('artist', artist);
+    put('album', album);
+    put('genre', genre);
+    put('cover', cover);
+    edits[t.path] = e;
+    _replace(t.copyWith(title: e['title'], artist: e['artist'], album: e['album'], genre: e['genre'], coverPath: e['cover']));
+    await store.write('edits', edits);
+  }
+
+  /// Forgets the corrections; the original names come back on the next scan.
+  Future<void> resetEdits(Track t) async {
+    edits.remove(t.path);
+    await store.write('edits', edits);
+    await rescan();
+  }
+
+  void _replace(Track t) {
+    final i = tracks.indexWhere((x) => x.path == t.path);
+    if (i >= 0) tracks[i] = t;
+    _reindex();
+    notifyListeners();
+    unawaited(store.write('tracks', tracks.map((t) => t.toJson()).toList()));
+  }
+
+  /// Removes songs from the library without touching the files.
+  Future<void> hide(Iterable<String> paths) async {
+    hidden.addAll(paths);
+    tracks.removeWhere((t) => hidden.contains(t.path));
+    _reindex();
+    notifyListeners();
+    await store.write('hidden', hidden.toList());
+    await store.write('tracks', tracks.map((t) => t.toJson()).toList());
+  }
+
+  // ---------- duplicates ----------
+
+  /// Groups of songs that look like the same recording: same title and artist
+  /// (ignoring case, accents and "(Official Video)"-style extras) and lengths
+  /// within 3 seconds. The best-quality copy comes first in each group.
+  List<List<Track>> findDuplicates() {
+    final groups = <String, List<Track>>{};
+    for (final t in tracks) {
+      groups.putIfAbsent('${normalizeName(t.title)}|${normalizeName(t.artist)}', () => []).add(t);
+    }
+    final out = <List<Track>>[];
+    for (final g in groups.values.where((g) => g.length > 1)) {
+      g.sort((a, b) => (b.bitrate ?? 0).compareTo(a.bitrate ?? 0));
+      final same = g.where((t) => (t.duration - g.first.duration).abs() <= const Duration(seconds: 3)).toList();
+      if (same.length > 1) out.add(same);
+    }
+    return out;
   }
 
   // ---------- favorites ----------

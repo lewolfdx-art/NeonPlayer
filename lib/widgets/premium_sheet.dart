@@ -43,7 +43,7 @@ class _PremiumSheetState extends State<_PremiumSheet> {
     (Icons.album_rounded, 'Mezclador DJ y Modo DJ sin límite'),
     (Icons.palette_rounded, 'Los 14 temas y paleta de 12 colores'),
     (Icons.movie_filter_rounded, 'Fondos ilimitados, GIF y video animado'),
-    (Icons.graphic_eq_rounded, 'Las 5 animaciones y el Vinilo portada'),
+    (Icons.auto_awesome_rounded, 'Portadas Órbita y Eclipse'),
     (Icons.swap_horiz_rounded, 'Crossfade entre canciones'),
   ];
 
@@ -101,6 +101,27 @@ class _PremiumSheetState extends State<_PremiumSheet> {
                 ]),
               ),
             const SizedBox(height: 14),
+            if (!p.trialUsed) ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    await p.startTrial();
+                    if (!context.mounted) return;
+                    Navigator.pop(context);
+                    messenger.showSnackBar(const SnackBar(content: Text('¡Prueba Premium activada por 2 días! ⭐')));
+                  },
+                  icon: const Icon(Icons.card_giftcard_rounded),
+                  label: const Text('Probar gratis 2 días'),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text('Sin pagar nada. Al terminar vuelves a la versión gratis.', style: TextStyle(fontSize: 12)),
+              ),
+              const Divider(height: 24),
+            ],
             if (p.storeAvailable && p.product != null) ...[
               SizedBox(
                 width: double.infinity,

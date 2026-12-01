@@ -11,6 +11,78 @@ import 'folders.dart';
 
 enum _Browse { songs, artists, albums, genres }
 
+/// What the library shows before it has songs. On the phone the music is found
+/// on its own, so the user is never asked to look for a folder.
+class _EmptyLibrary extends StatelessWidget {
+  const _EmptyLibrary({required this.lib});
+  final LibraryService lib;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = Platform.isAndroid;
+    final searching = lib.scanning || (phone && lib.autoScan && !lib.scannedOnce && !lib.permissionDenied);
+
+    final (IconData icon, String title, String text) = searching
+        ? (
+            Icons.travel_explore_rounded,
+            phone ? 'Buscando tu música…' : 'Buscando tu música en el PC…',
+            lib.scanTotal > 0 ? 'Leyendo ${lib.scanDone} de ${lib.scanTotal} canciones' : 'Un momento, reviso todo el dispositivo.',
+          )
+        : lib.permissionDenied
+            ? (
+                Icons.lock_open_rounded,
+                'Falta un permiso',
+                'Permite que NeonPlayer vea la música de tu teléfono\ny tus canciones aparecerán solas.',
+              )
+            : (
+                Icons.library_music_rounded,
+                'Aún no hay canciones',
+                phone
+                    ? 'No encontré música en tu teléfono.\nCuando descargues canciones aparecerán aquí solas.'
+                    : 'No encontré música en tu carpeta Música.',
+              );
+
+    return Center(
+      child: Glass(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 64),
+            const SizedBox(height: 12),
+            Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Text(text, textAlign: TextAlign.center),
+            const SizedBox(height: 18),
+            if (searching)
+              const CircularProgressIndicator()
+            else
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () => scanDevice(context),
+                    icon: Icon(lib.permissionDenied ? Icons.check_rounded : Icons.refresh_rounded),
+                    label: Text(lib.permissionDenied ? 'Dar permiso' : 'Buscar de nuevo'),
+                  ),
+                  // A specific folder only makes sense on the PC (other disks, USB drives).
+                  if (!phone)
+                    OutlinedButton.icon(
+                      onPressed: () => pickMusicFolder(context),
+                      icon: const Icon(Icons.create_new_folder_outlined),
+                      label: const Text('Añadir carpeta'),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
 
@@ -20,7 +92,14 @@ class LibraryScreen extends StatefulWidget {
 
 class _LibraryScreenState extends State<LibraryScreen> {
   String _query = '';
+  final _search = TextEditingController();
   _Browse _browse = _Browse.songs;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
   String? _artist, _album, _genre;
 
   @override
@@ -28,42 +107,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final lib = context.watch<LibraryService>();
     final player = context.read<PlayerService>();
 
-    if (lib.tracks.isEmpty && !lib.scanning) {
-      return Center(
-        child: Glass(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.library_music_rounded, size: 64),
-              const SizedBox(height: 12),
-              const Text('Tu biblioteca está vacía', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 6),
-              const Text('Busco tus canciones MP3, FLAC, WAV y OGG en todo el dispositivo,\no elige una carpeta concreta.',
-                  textAlign: TextAlign.center),
-              const SizedBox(height: 18),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                alignment: WrapAlignment.center,
-                children: [
-                  FilledButton.icon(
-                    onPressed: () => scanDevice(context),
-                    icon: const Icon(Icons.travel_explore_rounded),
-                    label: Text(Platform.isAndroid ? 'Buscar música en el teléfono' : 'Buscar música en el PC'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => pickMusicFolder(context),
-                    icon: const Icon(Icons.create_new_folder_outlined),
-                    label: const Text('Añadir carpeta'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      );
-    }
+    if (lib.tracks.isEmpty) return _EmptyLibrary(lib: lib);
 
     final filtered = lib.search(_query, artist: _artist, album: _album, genre: _genre);
     final filterLabel = _artist ?? _album ?? _genre;
@@ -147,10 +191,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
             children: [
               Expanded(
                 child: TextField(
+                  controller: _search,
                   onChanged: (v) => setState(() => _query = v),
                   decoration: InputDecoration(
                     hintText: 'Buscar canción, artista o álbum…',
                     prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Borrar búsqueda',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () {
+                              _search.clear();
+                              FocusScope.of(context).unfocus();
+                              setState(() => _query = '');
+                            },
+                          ),
                     filled: true,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none),
                     isDense: true,

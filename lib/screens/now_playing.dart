@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../services/device_media.dart';
+import '../services/lyrics.dart';
 import '../services/player_service.dart';
 import '../services/premium_service.dart';
 import '../services/settings_service.dart';
@@ -37,29 +39,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       children: [
         NowPlayingCover(size: wide ? 260 : 210),
         const SizedBox(height: 4),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 6,
-          children: [
-            for (final cs in CoverStyle.values)
-              ChoiceChip(
-                visualDensity: VisualDensity.compact,
-                avatar: Icon(
-                  switch (cs) {
-                    CoverStyle.carousel => Icons.view_carousel_rounded,
-                    CoverStyle.vinyl => Icons.album_rounded,
-                    CoverStyle.sleeve => Icons.library_music_rounded,
-                  },
-                  size: 16,
-                ),
-                label: lockedLabel(cs.label, !pro && !SettingsService.freeCoverStyles.contains(cs)),
-                selected: s.coverStyle == cs,
-                onSelected: (_) => pro || SettingsService.freeCoverStyles.contains(cs)
-                    ? s.setCoverStyle(cs)
-                    : showPremiumSheet(context, feature: 'El Vinilo portada'),
-              ),
-          ],
-        ),
+        _CoverStyleSwitch(s: s, pro: pro),
         const SizedBox(height: 14),
         Text(t?.title ?? 'Nada sonando',
             textAlign: TextAlign.center,
@@ -212,7 +192,8 @@ class _LyricsView extends StatefulWidget {
 class _LyricsViewState extends State<_LyricsView> {
   final _scroll = ScrollController();
   int _lastIdx = -1;
-  static const _lineH = 44.0;
+  // Room for a line that wraps onto two rows at the larger (current-line) size.
+  static const _lineH = 52.0;
 
   @override
   void dispose() {
@@ -226,13 +207,48 @@ class _LyricsViewState extends State<_LyricsView> {
     final s = context.watch<SettingsService>();
     final ly = p.lyrics;
     if (ly == null || ly.lines.isEmpty) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'Sin letra.\nPon un archivo .lrc con el mismo nombre que la canción para ver la letra sincronizada.',
-            textAlign: TextAlign.center,
-          ),
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.lyrics_outlined, size: 40),
+            const SizedBox(height: 8),
+            const Text('Esta canción no trae la letra.', textAlign: TextAlign.center),
+            const SizedBox(height: 14),
+            if (p.searchingLyrics)
+              const CircularProgressIndicator()
+            else
+              FilledButton.icon(
+                onPressed: p.current == null
+                    ? null
+                    : () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final ok = await p.searchLyricsOnline();
+                        if (!ok) {
+                          messenger.showSnackBar(const SnackBar(
+                            content: Text('No encontré la letra de este artista. Revisa el título o el artista con "Editar canción", o pégala tú.'),
+                          ));
+                        }
+                      },
+                icon: const Icon(Icons.travel_explore_rounded),
+                label: const Text('Buscar letra'),
+              ),
+            Wrap(alignment: WrapAlignment.center, children: [
+              TextButton.icon(
+                onPressed: p.current == null ? null : () => _openGenius(p),
+                icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                label: const Text('Buscar en Genius'),
+              ),
+              TextButton.icon(
+                onPressed: p.current == null ? null : () => _paste(context, p),
+                icon: const Icon(Icons.content_paste_rounded, size: 18),
+                label: const Text('Pegar letra'),
+              ),
+            ]),
+            Text('Se busca en LRCLIB y lyrics.ovh, y se guarda para escucharla sin internet. '
+                'Si no aparece, búscala en Genius, cópiala y pégala aquí.',
+                textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+          ]),
         ),
       );
     }
@@ -245,6 +261,76 @@ class _LyricsViewState extends State<_LyricsView> {
         _scroll.animateTo(target, duration: const Duration(milliseconds: 400), curve: Curves.easeOutCubic);
       });
     }
+    final credit = switch (ly.source) {
+      LyricsSource.lrclib => 'Letra: LRCLIB',
+      LyricsSource.lyricsOvh => 'Letra: lyrics.ovh',
+      LyricsSource.embedded => 'Letra guardada en la canción',
+      LyricsSource.pasted => 'Letra pegada por ti',
+      LyricsSource.file => null,
+    };
+    // Downloaded or pasted lyrics can be wrong: let the user drop or replace them.
+    final changeable = ly.source == LyricsSource.lrclib || ly.source == LyricsSource.lyricsOvh || ly.source == LyricsSource.pasted;
+    return Stack(children: [
+      _lines(ly, idx, s, p),
+      Positioned(
+        right: 4,
+        top: 0,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (credit != null) Text(credit, style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 10)),
+          if (changeable)
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert, size: 18),
+              tooltip: 'Opciones de la letra',
+              onSelected: (v) => switch (v) {
+                'wrong' => p.forgetLyrics(),
+                'genius' => _openGenius(p),
+                _ => _paste(context, p),
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'wrong', child: Text('Letra equivocada (quitar)')),
+                PopupMenuItem(value: 'genius', child: Text('Buscar en Genius')),
+                PopupMenuItem(value: 'paste', child: Text('Pegar otra letra…')),
+              ],
+            ),
+        ]),
+      ),
+    ]);
+  }
+
+  /// Opens Genius in the browser for songs no free source has (e.g. leaks):
+  /// the user copies the lyrics there and pastes them back.
+  void _openGenius(PlayerService p) {
+    final t = p.current;
+    if (t == null) return;
+    final who = t.artist == 'Artista desconocido' ? '' : ' ${t.artist}';
+    DeviceMedia.openUrl(Uri.https('genius.com', '/search', {'q': '${t.title}$who'}));
+  }
+
+  /// Paste lyrics copied from anywhere (plain text or .lrc with timings).
+  Future<void> _paste(BuildContext context, PlayerService p) async {
+    final c = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Pegar letra'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          minLines: 6,
+          maxLines: 12,
+          decoration: const InputDecoration(hintText: 'Pega aquí la letra de la canción', border: OutlineInputBorder()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    c.dispose();
+    if (text != null && text.trim().isNotEmpty) await p.pasteLyrics(text);
+  }
+
+  Widget _lines(Lyrics ly, int idx, SettingsService s, PlayerService p) {
     return ListView.builder(
       controller: _scroll,
       padding: const EdgeInsets.symmetric(vertical: 120, horizontal: 20),
@@ -258,10 +344,11 @@ class _LyricsViewState extends State<_LyricsView> {
           child: AnimatedDefaultTextStyle(
             duration: const Duration(milliseconds: 250),
             style: TextStyle(
-              fontSize: on ? 22 : 17,
-              fontWeight: on ? FontWeight.w800 : FontWeight.w500,
+              fontSize: on ? 15.5 : 14,
+              height: 1.25,
+              fontWeight: on ? FontWeight.w700 : FontWeight.w500,
               color: on ? s.primary : Theme.of(context).colorScheme.onSurface.withValues(alpha: ly.synced ? 0.5 : 0.85),
-              shadows: on ? [Shadow(color: s.primary, blurRadius: 16)] : null,
+              shadows: on ? [Shadow(color: s.primary.withValues(alpha: 0.6), blurRadius: 6)] : null,
             ),
             child: Text(line.text, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
           ),
@@ -278,17 +365,121 @@ class _QueueView extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.watch<PlayerService>();
     final next = p.upNext;
-    if (next.isEmpty) return const Center(child: Text('La cola está vacía'));
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: next.length,
-      itemBuilder: (_, i) => ListTile(
-        onTap: () => p.skipToQueueIndex(i),
-        leading: Cover(track: next[i], size: 40),
-        title: Text(next[i].title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(next[i].artist, maxLines: 1),
-        trailing: IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => p.removeFromQueue(i)),
+    if (next.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('No hay nada a continuación.\nUsa ⋮ → "Reproducir a continuación" en cualquier canción.', textAlign: TextAlign.center),
+        ),
+      );
+    }
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 4, 0),
+        child: Row(children: [
+          Expanded(child: Text('A continuación · ${next.length}', style: const TextStyle(fontWeight: FontWeight.w700))),
+          TextButton.icon(onPressed: p.clearUpNext, icon: const Icon(Icons.clear_all_rounded, size: 18), label: const Text('Vaciar')),
+        ]),
       ),
+      Expanded(
+        // Hold the handle (≡) and drag to change the order.
+        child: ReorderableListView.builder(
+          buildDefaultDragHandles: false,
+          padding: const EdgeInsets.only(bottom: 8),
+          itemCount: next.length,
+          onReorder: p.moveInQueue,
+          itemBuilder: (_, i) => ListTile(
+            key: ValueKey('${next[i].path}#$i'),
+            onTap: () => p.skipToQueueIndex(i),
+            leading: Cover(track: next[i], size: 40),
+            title: Text(next[i].title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(next[i].artist, maxLines: 1),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(tooltip: 'Quitar', icon: const Icon(Icons.close, size: 18), onPressed: () => p.removeFromQueue(i)),
+              ReorderableDragStartListener(index: i, child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.drag_handle_rounded))),
+            ]),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// One small pill under the cover: the arrows (or a tap on the name) switch
+/// to the next cover style. Premium styles are skipped on the free version,
+/// with a hint that they exist.
+class _CoverStyleSwitch extends StatelessWidget {
+  const _CoverStyleSwitch({required this.s, required this.pro});
+  final SettingsService s;
+  final bool pro;
+
+  static IconData _icon(CoverStyle cs) => switch (cs) {
+        CoverStyle.carousel => Icons.view_carousel_rounded,
+        CoverStyle.glass => Icons.crop_portrait_rounded,
+        CoverStyle.tunnel => Icons.filter_center_focus_rounded,
+        CoverStyle.orbit => Icons.auto_awesome_rounded,
+        CoverStyle.eclipse => Icons.brightness_3_rounded,
+      };
+
+  void _step(BuildContext context, int dir) {
+    const all = CoverStyle.values;
+    var i = all.indexOf(s.coverStyle);
+    var skipped = false;
+    for (var n = 0; n < all.length; n++) {
+      i = (i + dir) % all.length;
+      if (pro || SettingsService.freeCoverStyles.contains(all[i])) break;
+      skipped = true;
+    }
+    s.setCoverStyle(all[i]);
+    if (skipped) {
+      final locked = all.where((c) => !SettingsService.freeCoverStyles.contains(c)).map((c) => c.label).join(' y ');
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text('$locked son portadas Premium'),
+          action: SnackBarAction(label: 'Ver', onPressed: () => showPremiumSheet(context)),
+        ));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = s.coverStyle;
+    return Container(
+      height: 36,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: s.primary.withValues(alpha: 0.5)),
+        color: s.primary.withValues(alpha: 0.08),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          iconSize: 20,
+          tooltip: 'Portada anterior',
+          onPressed: () => _step(context, -1),
+          icon: const Icon(Icons.chevron_left_rounded),
+        ),
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _step(context, 1),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            child: Row(key: ValueKey(cs), mainAxisSize: MainAxisSize.min, children: [
+              Icon(_icon(cs), size: 16, color: s.primary),
+              const SizedBox(width: 6),
+              Text(cs.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+            ]),
+          ),
+        ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          iconSize: 20,
+          tooltip: 'Siguiente portada',
+          onPressed: () => _step(context, 1),
+          icon: const Icon(Icons.chevron_right_rounded),
+        ),
+      ]),
     );
   }
 }

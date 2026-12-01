@@ -10,6 +10,9 @@ import '../models/track.dart';
 import '../services/library_service.dart';
 import '../services/player_service.dart';
 import '../services/settings_service.dart';
+import 'garden_art.dart';
+import 'ringtone_maker.dart';
+import 'track_editor.dart';
 
 String fmt(Duration d) {
   final h = d.inHours;
@@ -40,6 +43,8 @@ class Glass extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<SettingsService>();
     final dark = s.preset.brightness == Brightness.dark;
+    if (s.uiStyle == UiStyle.crystal) return _crystal(s, dark);
+    if (s.uiStyle == UiStyle.garden) return _garden(s);
     final box = Container(
       padding: padding,
       decoration: BoxDecoration(
@@ -53,6 +58,77 @@ class Glass extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18), child: box),
+    );
+  }
+
+  /// Enchanted glass: clear pane with a warm sheen, a golden double frame and
+  /// little flourishes with a flower in the corners.
+  Widget _garden(SettingsService s) {
+    final r = BorderRadius.circular(6);
+    final box = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        borderRadius: r,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withValues(alpha: 0.13),
+            s.preset.base.withValues(alpha: opacity != null ? opacity! * 0.6 : 0.42),
+            s.primary.withValues(alpha: 0.07),
+          ],
+          stops: const [0, 0.5, 1],
+        ),
+        border: Border.all(color: s.primary.withValues(alpha: 0.75), width: 1.1),
+      ),
+      child: child,
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: r, boxShadow: [
+        BoxShadow(color: s.primary.withValues(alpha: 0.22), blurRadius: 18, spreadRadius: -3),
+      ]),
+      child: CustomPaint(
+        foregroundPainter: GardenFramePainter(s.primary, s.secondary),
+        child: ClipRRect(
+          borderRadius: r,
+          child: blur ? BackdropFilter(filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8), child: box) : box,
+        ),
+      ),
+    );
+  }
+
+  /// Holographic glass: almost clear, a light reflection across the top,
+  /// and a neon edge that glows, like a see-through phone screen.
+  Widget _crystal(SettingsService s, bool dark) {
+    final r = BorderRadius.circular(radius);
+    final tint = s.preset.base.withValues(alpha: opacity != null ? opacity! * 0.5 : (dark ? 0.28 : 0.45));
+    final box = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        borderRadius: r,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(Colors.white.withValues(alpha: dark ? 0.14 : 0.3), tint),
+            tint,
+            Color.alphaBlend(s.primary.withValues(alpha: 0.06), tint),
+          ],
+          stops: const [0, 0.45, 1],
+        ),
+        border: Border.all(color: s.primary.withValues(alpha: 0.6), width: 1.2),
+      ),
+      child: child,
+    );
+    return DecoratedBox(
+      // The glow sits outside the clip, so it can spill around the edge.
+      decoration: BoxDecoration(borderRadius: r, boxShadow: [
+        BoxShadow(color: s.primary.withValues(alpha: 0.28), blurRadius: 16, spreadRadius: -2),
+      ]),
+      child: ClipRRect(
+        borderRadius: r,
+        child: blur ? BackdropFilter(filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10), child: box) : box,
+      ),
     );
   }
 }
@@ -289,6 +365,10 @@ class _TrackMenu extends StatelessWidget {
             player.addToQueue(track);
           case 'remove':
             await lib.removeFromPlaylist(playlist!, track);
+          case 'edit':
+            await showTrackEditor(context, track);
+          case 'ringtone':
+            await showRingtoneMaker(context, track);
           default:
             if (v.startsWith('pl:')) await lib.addToPlaylist(v.substring(3), track);
             if (v == 'newpl' && context.mounted) {
@@ -304,6 +384,9 @@ class _TrackMenu extends StatelessWidget {
         for (final name in lib.playlists.keys) PopupMenuItem(value: 'pl:$name', child: Text('Añadir a "$name"')),
         const PopupMenuItem(value: 'newpl', child: Text('Añadir a nueva lista…')),
         if (playlist != null) const PopupMenuItem(value: 'remove', child: Text('Quitar de esta lista')),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'edit', child: Text('Editar canción…')),
+        if (Platform.isAndroid) const PopupMenuItem(value: 'ringtone', child: Text('Crear tono o alarma…')),
       ],
     );
   }
@@ -360,4 +443,46 @@ class SectionTitle extends StatelessWidget {
       }),
     );
   }
+}
+
+
+/// "Jardín" frame: a thin inner gold line, and on larger panels a curl of
+/// woody vine with leaves, a flower and a bud in the top-left and bottom-right
+/// corners.
+class GardenFramePainter extends CustomPainter {
+  GardenFramePainter(this.gold, this.pink);
+  final Color gold, pink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final inner = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = gold.withValues(alpha: 0.4);
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(5, 5, size.width - 10, size.height - 10), const Radius.circular(3)), inner);
+    if (size.height < 70 || size.width < 120) return;
+    _corner(canvas, Offset.zero, 1);
+    _corner(canvas, Offset(size.width, size.height), -1);
+  }
+
+  /// [dir] = 1 grows right/down from the top-left corner, -1 left/up from the bottom-right.
+  void _corner(Canvas canvas, Offset at, double dir) {
+    Offset o(double x, double y) => at + Offset(x * dir, y * dir);
+    final flip = dir < 0 ? pi : 0.0;
+    // Stem along the top edge, around the corner and down the side.
+    final pts = <Offset>[
+      for (var i = 0; i <= 12; i++) o(62 - i * 4.4, 2 + sin(i / 2) * 1.5),
+      for (var i = 1; i <= 12; i++) o(2 + sin(i / 2) * 1.5, 6 + i * 4.6),
+    ];
+    drawGardenStem(canvas, pts, 3.2, gold);
+    drawGardenTendril(canvas, o(9, 9), 16, flip + 0.3, gold);
+    drawGardenLeaf(canvas, o(44, 3), 13, flip - 0.5);
+    drawGardenLeaf(canvas, o(3, 40), 12, flip + 1.2);
+    drawGardenLeaf(canvas, o(30, 3), 9, flip - 2.4);
+    drawGardenBud(canvas, o(4, 54), 3.2, flip + 1.4, pink);
+    drawGardenFlower(canvas, o(20, 9), 7.5, pink, gold, turn: dir);
+  }
+
+  @override
+  bool shouldRepaint(covariant GardenFramePainter old) => old.gold != gold || old.pink != pink;
 }

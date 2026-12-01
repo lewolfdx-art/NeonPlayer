@@ -28,18 +28,18 @@ class Track {
     this.coverPath,
   });
 
-  Track copyWith({String? artist, String? title}) => Track(
+  Track copyWith({String? artist, String? title, String? album, String? genre, String? coverPath}) => Track(
         path: path,
         title: title ?? this.title,
         artist: artist ?? this.artist,
-        album: album,
-        genre: genre,
+        album: album ?? this.album,
+        genre: genre ?? this.genre,
         duration: duration,
         year: year,
         trackNumber: trackNumber,
         sampleRate: sampleRate,
         bitrate: bitrate,
-        coverPath: coverPath,
+        coverPath: coverPath ?? this.coverPath,
       );
 
   String get extension {

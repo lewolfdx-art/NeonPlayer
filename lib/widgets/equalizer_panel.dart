@@ -7,6 +7,7 @@ import '../services/audio_fx_service.dart';
 import '../services/premium_service.dart';
 import '../services/settings_service.dart';
 import 'premium_sheet.dart';
+import 'sound_effects_panel.dart';
 
 /// 10-band equalizer with presets, normalization and crossfade.
 class EqualizerPanel extends StatelessWidget {
@@ -25,6 +26,7 @@ class EqualizerPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        const SoundEffectsPanel(),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Ecualizador', style: TextStyle(fontWeight: FontWeight.w700)),
